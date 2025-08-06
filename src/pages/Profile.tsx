@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Home, Upload, User } from 'lucide-react';
+import RequireLogin from '@/components/ui/RequireLogin';
 
 interface ProfileData {
-  EMP_ID: number;
+  EMP_ID: string;
   EMP_NAME: string;
   EMP_LAST_NAME: string;
   POSITION: string;
@@ -32,7 +33,6 @@ const CardSection = ({ title, children }: { title: string; children: React.React
   </div>
 );
 
-
 const Field = ({ label, value }: { label: string; value: string | number }) => (
   <div className="rounded-xl border p-4 bg-gray-50">
     <p className="text-sm text-gray-500">{label}</p>
@@ -43,12 +43,16 @@ const Field = ({ label, value }: { label: string; value: string | number }) => (
 const scriptUrl = 'https://script.google.com/macros/s/AKfycbz0b9c2rTYUGRSyVbbsXVcnenIFOIbsuQY2JrvP_Ar65QW1fIJcv61Y39aXA-VOing0dg/exec';
 
 const Profile = () => {
+  if (!localStorage.getItem('userEmail')) {
+    return <RequireLogin />;
+  }
   const navigate = useNavigate();
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
   useEffect(() => {
-    const empId = Number(localStorage.getItem('userId') || '4');
+    const empId = localStorage.getItem('userId') || '4';
     const userRole = localStorage.getItem('userRole');
     const role = userRole === 'admin' ? 'Admin' : 'Employees';
     fetch(`${scriptUrl}?EMP_ID=${empId}&role=${role}`)
@@ -65,11 +69,9 @@ const Profile = () => {
       })
       .catch(err => {
         console.error('Fetch error:', err);
-        alert('Failed to fetch profile.');
       });
   }, []);
 
-  // New effect: Fetch the actual data URI when fileId URL is set
   useEffect(() => {
     if (imageUrl && imageUrl.startsWith(scriptUrl)) {
       fetch(imageUrl, { method: 'GET' })
@@ -83,6 +85,7 @@ const Profile = () => {
     const file = e.target.files?.[0];
     if (!file || !profile) return;
 
+    setIsUploading(true);
     const userRole = localStorage.getItem('userRole');
     const role = userRole === 'admin' ? 'Admin' : 'Employees';
 
@@ -108,12 +111,15 @@ const Profile = () => {
         if (result.fileId) {
           const fileIdUrl = `${scriptUrl}?fileId=${result.fileId}`;
           setImageUrl(fileIdUrl);
-          alert('Image uploaded successfully');
+          setIsUploading(false);
+          window.location.reload(); // Reload the page after successful upload
         } else {
-          alert('Image upload failed');
+          setIsUploading(false);
+          window.location.reload(); // Reload the page after successful upload
         }
       } catch (error) {
         console.error('Upload error:', error);
+        setIsUploading(false);
         alert('Upload failed');
       }
     };
@@ -121,8 +127,14 @@ const Profile = () => {
     reader.readAsDataURL(file);
   };
 
-
-  if (!profile) return <div className="p-6 text-center">Loading profile...</div>;
+  if (!profile) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-white space-y-4">
+        <div className="w-12 h-12 border-4 border-green-500 border-t-transparent rounded-full animate-spin"></div>
+        <p className="text-gray-600 text-sm">Loading profile...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
@@ -147,9 +159,14 @@ const Profile = () => {
 
       <aside className="w-full md:w-1/4 bg-white p-4 border-r pt-24">
         <div className="text-center">
-          <div className="w-32 h-32 mx-auto mb-4 rounded-full bg-green-100 overflow-hidden">
-            {imageUrl ? (
-              <img src={imageUrl} alt="Profile" className="w-full h-full object-cover rounded-full" />
+          <div className="w-32 h-32 mx-auto mb-4 rounded-full bg-green-100 overflow-hidden relative">
+            {isUploading ? (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-green-50">
+                <div className="w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full animate-spin mb-2"></div>
+                <p className="text-xs text-green-700">Uploading...</p>
+              </div>
+            ) : imageUrl ? (
+              <img src={imageUrl} alt="Loading.." className="w-full h-full object-cover rounded-full" />
             ) : (
               <User className="text-green-600 mx-auto mt-8" size={64} />
             )}
@@ -159,7 +176,13 @@ const Profile = () => {
 
           <label className="mt-6 text-green-600 hover:underline text-sm flex items-center justify-center gap-1 cursor-pointer">
             <Upload size={14} /> Upload New Photo
-            <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+            <input 
+              type="file" 
+              accept="image/*" 
+              onChange={handleImageUpload} 
+              className="hidden" 
+              disabled={isUploading}
+            />
           </label>
         </div>
       </aside>

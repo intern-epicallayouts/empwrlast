@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -12,6 +11,7 @@ import {
   GoogleAuthProvider,
   signInWithPopup,
 } from 'firebase/auth';
+import { useAuth } from '@/context/AuthContext';
 
 const url = 'https://script.google.com/macros/s/AKfycbwMtbaiE6ETKlIt9AobORBLiysqKnXxCwt8wcnOosq0OTdzNYiV1kFB85OvU9EjLbfXuQ/exec';
 
@@ -19,26 +19,29 @@ const Index = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authing, setAuthing] = useState(false);
+  const [emailLoading, setEmailLoading] = useState(false); // New state for email sign-in loading
   const navigate = useNavigate();
   const { toast } = useToast();
   const auth = getAuth();
+  const { login, isAuthenticated } = useAuth();
   const googleProvider = new GoogleAuthProvider();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const emailLower = email.toLowerCase();
+    setEmailLoading(true); // Set loading state for email sign-in
 
-    if (!emailLower.endsWith('@gmail.com')) {
+    if (!emailLower.endsWith('@epicallayouts.com')) {
       toast({
         title: 'Invalid Email',
-        description: 'Only Gmail addresses are allowed',
+        description: 'You are not authorized to access this portal. Please use your official email.',
         variant: 'destructive',
       });
+      setEmailLoading(false);
       return;
     }
 
     try {
-      // Fetch employee data from backend using proxy
       console.log('Making request to:', `${url}?email=${emailLower}&password=${password}`);
       
       const response = await fetch(
@@ -46,7 +49,6 @@ const Index = () => {
       );
       
       console.log('Response status:', response.status);
-      console.log('Response headers:', Object.fromEntries(response.headers.entries()));
       
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -55,7 +57,6 @@ const Index = () => {
       const responseText = await response.text();
       console.log('Raw response text:', responseText);
       
-      // Try to parse as JSON
       let data;
       try {
         data = JSON.parse(responseText);
@@ -68,6 +69,7 @@ const Index = () => {
           description: 'Server returned an invalid response. Please check if the backend is properly configured.',
           variant: 'destructive',
         });
+        setEmailLoading(false);
         return;
       }
 
@@ -86,17 +88,15 @@ const Index = () => {
         localStorage.setItem('userName', displayName);
         localStorage.setItem('userEmail', emailLower);
         localStorage.setItem('userId', empId);
-        localStorage.setItem('userPassword', password); // Store password for backend authentication
+        localStorage.setItem('userPassword', password);
         localStorage.setItem('userStatus', status);
         localStorage.setItem('userRole', emptype)
           
-        // Store spreadsheet ID if available
         if (spreadsheetId) {
           localStorage.setItem('spreadsheetId', spreadsheetId);
           console.log('Stored spreadsheet ID:', spreadsheetId);
         }
 
-        // Store additional employee details for dashboard
         if (employee.POSITION) {
           localStorage.setItem('userDesignation', employee.POSITION);
         }
@@ -108,21 +108,11 @@ const Index = () => {
           localStorage.setItem('userJoinedOn', joinDate);
         }
         
-        // Store full employee profile for reference
         localStorage.setItem('employeeProfile', JSON.stringify(employee));
 
-        // Use leave summary from login response since it already includes the correct data
         if (data.leave_summary && !data.leave_summary.error) {
           localStorage.setItem('leaveSummary', JSON.stringify(data.leave_summary));
           console.log('Stored leave summary from login response');
-          console.log('Leave summary details:');
-          console.log('- Casual Leave:', data.leave_summary.casual || 'N/A');
-          console.log('- Sick Leave:', data.leave_summary.sick || 'N/A');
-          console.log('- Earned Leave:', data.leave_summary.earned || 'N/A');
-          console.log('- CST:', data.leave_summary.cst || 'N/A');
-          console.log('- ST:', data.leave_summary.st || 'N/A');
-          console.log('- ET:', data.leave_summary.et || 'N/A');
-          console.log('Stored data:', JSON.stringify(data.leave_summary, null, 2));
         }
 
         toast({
@@ -130,12 +120,13 @@ const Index = () => {
           description: `Welcome ${displayName} to EMPWR Portal`,
         });
 
-        // Navigate based on exact role from backend
         if (role && role.toLowerCase() === 'admin') {
-          navigate('/admin', { replace: true });
-        } else {
-          navigate('/dashboard', { replace: true });
-        }
+            await login(emailLower, password);
+            navigate('/admin', { replace: true });
+          } else {
+            await login(emailLower, password);
+            navigate('/dashboard', { replace: true });
+          }
       } else {
         toast({
           title: 'Invalid Credentials',
@@ -163,25 +154,28 @@ const Index = () => {
         description: errorMessage,
         variant: 'destructive',
       });
+    } finally {
+      setEmailLoading(false); // Reset loading state
     }
   };
 
   const signInWithGoogle = async () => {
+    const emailLower = email.toLowerCase();
     setAuthing(true);
+
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const userEmail = result.user.email?.toLowerCase() || '';
 
-      if (!userEmail.endsWith('@gmail.com')) {
+      if (!userEmail.endsWith('@epicallayouts.com')) {
         toast({
           title: 'Access Denied',
-          description: 'Only Gmail addresses are allowed',
+          description: 'You are not authorized to access this portal. Please use your official email.',
           variant: 'destructive',
         });
         return;
       }
 
-      // Fetch employee data from Google auth using proxy
       console.log('Making Google auth request to:', `${url}?email=${userEmail}&password=google_auth`);
       
       const response = await fetch(`${url}?email=${encodeURIComponent(userEmail)}&password=google_auth`);
@@ -195,7 +189,6 @@ const Index = () => {
       const responseText = await response.text();
       console.log('Google auth raw response text:', responseText);
       
-      // Try to parse as JSON
       let data;
       try {
         data = JSON.parse(responseText);
@@ -224,15 +217,13 @@ const Index = () => {
         localStorage.setItem('userName', displayName);
         localStorage.setItem('userEmail', userEmail);
         localStorage.setItem('userId', empId);
-        localStorage.setItem('userPassword', 'google_auth'); // Store Google auth token for backend authentication
+        localStorage.setItem('userPassword', 'google_auth');
         
-        // Store spreadsheet ID if available
         if (spreadsheetId) {
           localStorage.setItem('spreadsheetId', spreadsheetId);
           console.log('Stored spreadsheet ID from Google auth:', spreadsheetId);
         }
 
-        // Store additional employee details for dashboard
         if (employee.DESIGNATION) {
           localStorage.setItem('userDesignation', employee.DESIGNATION);
         }
@@ -244,21 +235,11 @@ const Index = () => {
           localStorage.setItem('userJoinedOn', joinDate);
         }
         
-        // Store full employee profile for reference
         localStorage.setItem('employeeProfile', JSON.stringify(employee));
 
-        // Use leave summary from Google auth response since it already includes the correct data
         if (data.leave_summary && !data.leave_summary.error) {
           localStorage.setItem('leaveSummary', JSON.stringify(data.leave_summary));
           console.log('Stored leave summary from Google auth response');
-          console.log('Google auth leave summary details:');
-          console.log('- Casual Leave:', data.leave_summary.casual || 'N/A');
-          console.log('- Sick Leave:', data.leave_summary.sick || 'N/A');
-          console.log('- Earned Leave:', data.leave_summary.earned || 'N/A');
-          console.log('- CST:', data.leave_summary.cst || 'N/A');
-          console.log('- ST:', data.leave_summary.st || 'N/A');
-          console.log('- ET:', data.leave_summary.et || 'N/A');
-          console.log('Stored data (Google auth):', JSON.stringify(data.leave_summary, null, 2));
         }
 
         toast({
@@ -266,10 +247,11 @@ const Index = () => {
           description: `Welcome ${displayName}`,
         });
 
-        // Navigate based on exact role from backend
         if (role && role.toLowerCase() === 'admin') {
+          await login(emailLower, password);
           navigate('/admin', { replace: true });
         } else {
+          await login(emailLower, password);
           navigate('/dashboard', { replace: true });
         }
       } else {
@@ -341,8 +323,9 @@ const Index = () => {
             <Button
               type="submit"
               className="w-full h-12 bg-gradient-to-r from-green-400 via-green-500 to-green-700 text-white font-semibold rounded-lg hover:from-green-500 hover:to-green-800 transition-all duration-300"
+              disabled={emailLoading} // Disable button when loading
             >
-              Sign In with Email
+              {emailLoading ? 'Signing in...' : 'Sign In with Email'}
             </Button>
 
             <div className="relative my-6">
@@ -370,10 +353,8 @@ const Index = () => {
         </CardContent>
       </Card>
 
-      {/* === COPYRIGHT FOOTER SECTION === */}
       <div className="mt-6 text-sm text-gray-500 text-center">
         <p className="mb-2">© Epical Layouts™ 2025 - All rights reserved</p>
-        
       </div>
     </div>
   );

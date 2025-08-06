@@ -3,82 +3,37 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
-import { Bell, Home, User, UserCircle } from 'lucide-react';
-import AdminTimesheet from './AdminTimesheet'; // Assuming the timesheet is extracted to its own component
+import { Bell, Home, User, UserCircle, Loader2 } from 'lucide-react';
+import AdminTimesheet from './AdminTimesheet';
 
-
-// Type definition
 type TicketType = {
   ID: string;
   Title: string;
   Priority: string;
   Reason: string;
-  Status: 'Pending' | 'Approved' | 'Rejected' | 'Completed';
+  Status: 'Pending' | 'In Progress' | 'Rejected' | 'Completed';
   Timestamp: string;
   AssignedTo?: string;
   Comments?: string;
-  EmployeeID?: string; // NEW FIELD
+  EmployeeID?: string;
+  Name?: string;
 };
 
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxJ460fW7M-OyARIkITeyjG90BVh5V1sVzStndHW2posqFx8M6UjUBGmJKp4wg3ZtU1/exec';
-
-const mockTickets: TicketType[] = [
-  {
-    ID: "TKT-001",
-    Title: "Laptop not turning on",
-    Priority: "High",
-    Reason: "My work laptop suddenly stopped powering on.",
-    Status: "Pending",
-    Timestamp: "2023-05-15 09:23:45",
-    AssignedTo: "IT Support",
-    Comments: "Please check power adapter first"
-  },
-  {
-    ID: "TKT-002",
-    Title: "Software license renewal",
-    Priority: "Medium",
-    Reason: "Adobe Creative Cloud license expires next week.",
-    Status: "Approved",
-    Timestamp: "2023-05-14 14:10:22",
-    AssignedTo: "Finance Dept",
-    Comments: "Approved - budget allocated"
-  },
-  {
-    ID: "TKT-003",
-    Title: "Office chair repair",
-    Priority: "Low",
-    Reason: "Chair wheels are broken making it difficult to move around",
-    Status: "Rejected",
-    Timestamp: "2023-05-13 11:45:10",
-    AssignedTo: "Facilities",
-    Comments: "Not covered under warranty"
-  },
-  {
-    ID: "TKT-004",
-    Title: "VPN connection issues",
-    Priority: "High",
-    Reason: "Cannot connect to company VPN from home office",
-    Status: "Completed",
-    Timestamp: "2023-05-12 16:30:05",
-    AssignedTo: "IT Support",
-    Comments: "Issue resolved after client update"
-  }
-];
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwMMLr-ZLLoZ_LtpXAa7mCBCuX1HMuAZHCrhN8JXwWf1ARn-zNwbb_5VCEZv89lzIrURw/exec';
 
 const TicketManagement = () => {
   const navigate = useNavigate();
   const [sheetId, setSheetId] = useState<string | null>(null);
   const [tickets, setTickets] = useState<TicketType[]>([]);
   const [loading, setLoading] = useState(true);
-  const [newTicket, setNewTicket] = useState({
-    title: '',
-    reason: '',
-    priority: 'Low',
-    status: 'Pending' as const,
-  });
+  const [refreshingSection, setRefreshingSection] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<'employee' | 'admin'>('employee');
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const profileRef = React.useRef<HTMLDivElement>(null);
+
+  const toggleProfileDropdown = () => {
+    setShowProfileDropdown((prev) => !prev);
+  };
 
   useEffect(() => {
     const role = localStorage.getItem('userRole') as 'employee' | 'admin' || 'employee';
@@ -110,100 +65,96 @@ const TicketManagement = () => {
   const fetchTickets = async () => {
     setLoading(true);
     try {
-      if (sheetId) {
-        const res = await fetch(`${SCRIPT_URL}?sheetId=${sheetId}&action=fetch`);
-        const data = await res.json();
-        if (data.success && Array.isArray(data.data)) {
-          const normalized = data.data.map((ticket: any) => ({
-            ID: ticket.ID || '-',
-            Title: ticket.TITLE || '-',
-            Priority: ticket.PRIORITY || '-',
-            Reason: ticket.REASON || '-',
-            Status: ticket.STATUS || 'Pending',
-            Timestamp: ticket.TIMESTAMP || '-',
-            AssignedTo: ticket.ASSIGNED_TO || '-',
-            Comments: ticket.COMMENTS || '-',
-          }));
-          setTickets(normalized.reverse());
-        } else {
-          console.warn('Empty response from API. Using mock data.');
-          setTickets([...mockTickets]);
-        }
-      } else {
-        console.log('No sheet ID — using mock data only.');
-        setTickets([...mockTickets]);
+      const res = await fetch(`${SCRIPT_URL}?action=getPending`);
+      if (!res.ok) throw new Error('Network response was not ok');
+      
+      const rawData = await res.json();
+
+      if (!Array.isArray(rawData)) {
+        console.error('Invalid ticket data format');
+        setTickets([]);
+        return;
       }
+
+      const allTickets: TicketType[] = rawData.map((ticket: any) => {
+        const rawStatus = (ticket.status || 'Pending').toLowerCase();
+        let status: TicketType['Status'] = 'Pending';
+
+        switch (rawStatus) {
+          case 'in progress':
+            status = 'In Progress';
+            break;
+          case 'rejected':
+            status = 'Rejected';
+            break;
+          case 'completed':
+            status = 'Completed';
+            break;
+          default:
+            status = 'Pending';
+        }
+
+        return {
+          ID: String(ticket.id ?? ''),
+          Title: String(ticket.title ?? ''),
+          Priority: String(ticket.priority ?? 'Low'),
+          Reason: String(ticket.reason ?? ''),
+          Timestamp: String(ticket.timestamp ?? ''),
+          Status: status,
+          EmployeeID: String(ticket.employeeId ?? ''),
+          Name: String(ticket.name ?? ''),
+        };
+      });
+
+      const sortedTickets = allTickets.sort(
+        (a, b) => new Date(b.Timestamp).getTime() - new Date(a.Timestamp).getTime()
+      );
+
+      setTickets(sortedTickets);
     } catch (err) {
       console.error('Fetch error:', err);
-      setTickets([...mockTickets]);
+      setTickets([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSubmit = async () => {
-    const { title, reason, priority } = newTicket;
-    if (!title || !reason || !sheetId) {
-      alert('Please fill all fields.');
-      return;
-    }
+  const handleStatusUpdate = async (
+    ticketId: string,
+    newStatus: TicketType['Status'],
+    employeeId?: string
+  ) => {
+    if (!ticketId) return;
 
-    const params = new URLSearchParams({
-      sheetId,
-      action: 'append',
-      title,
-      reason,
-      priority,
-      status: 'Pending', // Always start as Pending
-    });
+    setRefreshingSection(newStatus === 'Completed' ? 'In Progress' : 'Pending');
 
     try {
-      const res = await fetch(`${SCRIPT_URL}?${params.toString()}`);
-      const data = await res.json();
-      if (data.success) {
-        alert('Ticket submitted!');
-        setNewTicket({
-          title: '',
-          reason: '',
-          priority: 'Low',
-          status: 'Pending',
-        });
-        fetchTickets();
+      const params = new URLSearchParams({ ticketId });
+      let action = '';
+
+      if (newStatus === 'In Progress' || newStatus === 'Rejected') {
+        if (!employeeId) return;
+        params.append('employeeId', employeeId);
+        action = newStatus === 'In Progress' ? 'in_progress' : 'reject';
+      } else if (newStatus === 'Completed') {
+        action = 'complete';
       } else {
-        alert('Submission failed: ' + data.message);
+        return;
       }
+
+      const res = await fetch(`${SCRIPT_URL}?action=${action}&${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP error! Status: ${res.status}`);
+
+      const text = await res.text();
+      if (text === 'Missing parameters') throw new Error('Missing required parameters');
+
+      console.log(`✅ Ticket ${ticketId} marked as ${newStatus}`);
+      await fetchTickets();
     } catch (err) {
-      console.error('Error submitting ticket:', err);
+      console.error('❌ Status update failed:', err);
+    } finally {
+      setRefreshingSection(null);
     }
-  };
-
-  const handleStatusUpdate = async (ticketId: string, newStatus: TicketType['Status'], comments = '') => {
-    if (!sheetId) return;
-
-    try {
-      const params = new URLSearchParams({
-        sheetId,
-        action: 'update',
-        id: ticketId,
-        status: newStatus,
-        comments,
-      });
-
-      const res = await fetch(`${SCRIPT_URL}?${params.toString()}`);
-      const data = await res.json();
-      if (data.success) {
-        alert(`Ticket marked as ${newStatus}!`);
-        fetchTickets();
-      } else {
-        alert('Update failed: ' + data.message);
-      }
-    } catch (err) {
-      console.error('Error updating ticket:', err);
-    }
-  };
-
-  const toggleProfileDropdown = () => {
-    setShowProfileDropdown(!showProfileDropdown);
   };
 
   const Header = () => (
@@ -260,175 +211,166 @@ const TicketManagement = () => {
     </header>
   );
 
-  const getStatusColor = (status: TicketType['Status']) => {
-    switch (status) {
-      case 'Approved': return 'bg-blue-100 text-blue-800';
-      case 'Rejected': return 'bg-red-100 text-red-800';
-      case 'Completed': return 'bg-green-100 text-green-800';
-      default: return 'bg-gray-100 text-gray-800';
+  function formatDate(dateString: string): string {
+    if (!dateString) return 'N/A';
+    try {
+      const raw = dateString.trim().replace(/"/g, '');
+      const date = new Date(raw);
+      if (isNaN(date.getTime())) return raw;
+      const day = date.getDate().toString().padStart(2, '0');
+      const month = (date.getMonth() + 1).toString().padStart(2, '0');
+      const year = date.getFullYear();
+      return `${day}/${month}/${year}`;
+    } catch (err) {
+      return 'N/A';
     }
-  };
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex flex-col">
+        <Header />
+        <div className="flex-1 flex flex-col items-center justify-center">
+          <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
+          <span className="text-green-700 font-semibold text-lg">Loading tickets...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <Header />
-      
       <div className="flex-1 p-6 flex flex-col items-center">
         <div className="w-full max-w-6xl grid gap-10">
-          {/* New Ticket Form - Only for employees */}
-          {userRole === 'employee' && (
-            <div className="bg-white w-full p-6 rounded-xl shadow space-y-4">
-              <h2 className="text-lg font-bold text-gray-800">Raise a New Ticket</h2>
-              <Input
-                placeholder="Issue Title"
-                value={newTicket.title}
-                onChange={(e) => setNewTicket({ ...newTicket, title: e.target.value })}
-              />
-              <Textarea
-                placeholder="Describe your issue..."
-                value={newTicket.reason}
-                onChange={(e) => setNewTicket({ ...newTicket, reason: e.target.value })}
-              />
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="text-sm">Priority:</label>
-                <select
-                  value={newTicket.priority}
-                  onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })}
-                  className="border rounded-lg px-3 py-2 text-sm"
-                >
-                  <option>Low</option>
-                  <option>Medium</option>
-                  <option>High</option>
-                </select>
+          {/* Pending Tickets */}
+          <h3 className="text-lg font-bold text-gray-700 mt-10">Pending Tickets</h3>
+          <div className="bg-white rounded-xl shadow overflow-x-auto relative">
+            {refreshingSection === 'Pending' && (
+              <div className="absolute inset-0 bg-white bg-opacity-70 z-10 flex items-center justify-center">
+                <Loader2 className="h-8 w-8 text-green-600 animate-spin" />
               </div>
-              <Button
-                onClick={handleSubmit}
-                className="bg-blue-600 text-white hover:bg-blue-700 rounded-full"
-              >
-                Submit Ticket
-              </Button>
-            </div>
-          )}
+            )}
+            <table className="min-w-full text-sm text-gray-700">
+              <thead className="bg-blue-100 text-gray-800 font-semibold">
+                <tr>
+                  <th className="p-4 text-left">Employee Name</th>
+                  <th className="p-4 text-left">ID</th>
+                  <th className="p-4 text-left">Title</th>
+                  <th className="p-4 text-left">Priority</th>
+                  <th className="p-4 text-left">Timestamp</th>
+                  <th className="p-4 text-left">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tickets.filter(t => t.Status === 'Pending').map((ticket, i) => (
+                  <tr key={i} className="border-t hover:bg-gray-50">
+                    <td className="p-4">{ticket.Name}</td>
+                    <td className="p-4 font-semibold">{ticket.ID}</td>
+                    <td className="p-4">{ticket.Title}</td>
+                    <td className="p-4">{ticket.Priority}</td>
+                    <td className="p-4">{formatDate(ticket.Timestamp)}</td>
+                    <td className="p-4 flex gap-2">
+                      <Button
+                        onClick={() => handleStatusUpdate(ticket.ID, 'In Progress', ticket.EmployeeID)}
+                        className="bg-blue-600 text-white text-xs px-3 py-1 flex items-center gap-2"
+                        disabled={refreshingSection === 'Pending'}
+                      >
+                        {refreshingSection === 'Pending' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                        In Progress
+                      </Button>
+                      <Button
+                        onClick={() => handleStatusUpdate(ticket.ID, 'Rejected', ticket.EmployeeID)}
+                        className="bg-red-600 text-white text-xs px-3 py-1 flex items-center gap-2"
+                        disabled={refreshingSection === 'Pending'}
+                      >
+                        {refreshingSection === 'Pending' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                        Reject
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-          {/* Ticket List */}
-          {/* 1️⃣ Pending Tickets Table (No Status Column) */}
-          {/* 1️⃣ Pending Tickets Table */}
-<h3 className="text-lg font-bold text-gray-700 mt-10">Pending Tickets</h3>
-<div className="bg-white rounded-xl shadow overflow-x-auto">
-  <table className="min-w-full text-sm text-gray-700">
-    <thead className="bg-blue-100 text-gray-800 font-semibold">
-      <tr>
-        <th className="p-4 text-left">Employee ID</th>
-        <th className="p-4 text-left">ID</th>
-        <th className="p-4 text-left">Title</th>
-        <th className="p-4 text-left">Priority</th>
-        <th className="p-4 text-left">Timestamp</th>
-        <th className="p-4 text-left">Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {tickets.filter(t => t.Status === 'Pending').map((ticket, i) => (
-        <tr key={i} className="border-t hover:bg-gray-50">
-          <td className="p-4">{ticket.EmployeeID || 'EMP-001'}</td>
-          <td className="p-4 font-semibold">{ticket.ID}</td>
-          <td className="p-4">{ticket.Title}</td>
-          <td className="p-4">{ticket.Priority}</td>
-          <td className="p-4">{ticket.Timestamp}</td>
-          <td className="p-4 flex gap-2">
-            <Button
-              onClick={() => handleStatusUpdate(ticket.ID, 'Approved')}
-              className="bg-blue-600 text-white text-xs px-3 py-1"
-            >
-              Approve
-            </Button>
-            <Button
-              onClick={() => handleStatusUpdate(ticket.ID, 'Rejected')}
-              className="bg-red-600 text-white text-xs px-3 py-1"
-            >
-              Reject
-            </Button>
-          </td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
-</div>
+          {/* In Progress Tickets */}
+          <h3 className="text-lg font-bold text-gray-700 mt-10">In Progress Tickets</h3>
+          <div className="bg-white rounded-xl shadow overflow-x-auto relative">
+            {refreshingSection === 'In Progress' && (
+              <div className="absolute inset-0 bg-white bg-opacity-70 z-10 flex items-center justify-center">
+                <Loader2 className="h-8 w-8 text-green-600 animate-spin" />
+              </div>
+            )}
+            <table className="min-w-full text-sm text-gray-700">
+              <thead className="bg-green-100 text-gray-800 font-semibold">
+                <tr>
+                  <th className="p-4 text-left">Employee Name</th>
+                  <th className="p-4 text-left">ID</th>
+                  <th className="p-4 text-left">Title</th>
+                  <th className="p-4 text-left">Priority</th>
+                  <th className="p-4 text-left">Timestamp</th>
+                  <th className="p-4 text-left">Status</th>
+                  <th className="p-4 text-left">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tickets.filter(t => t.Status === 'In Progress').map((ticket, i) => (
+                  <tr key={i} className="border-t hover:bg-gray-50">
+                    <td className="p-4">{ticket.Name}</td>
+                    <td className="p-4 font-semibold">{ticket.ID}</td>
+                    <td className="p-4">{ticket.Title}</td>
+                    <td className="p-4">{ticket.Priority}</td>
+                    <td className="p-4">{formatDate(ticket.Timestamp)}</td>
+                    <td className="p-4">
+                      <span className="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800">In Progress</span>
+                    </td>
+                    <td className="p-4">
+                      <Button
+                        onClick={() => handleStatusUpdate(ticket.ID, 'Completed')}
+                        className="bg-green-600 text-white text-xs px-3 py-1 flex items-center gap-2"
+                        disabled={refreshingSection === 'In Progress'}
+                      >
+                        {refreshingSection === 'In Progress' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                        Mark as Completed
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-{/* 2️⃣ Approved Requests Table */}
-<h3 className="text-lg font-bold text-gray-700 mt-10">Approved Requests</h3>
-<div className="bg-white rounded-xl shadow overflow-x-auto">
-  <table className="min-w-full text-sm text-gray-700">
-    <thead className="bg-green-100 text-gray-800 font-semibold">
-      <tr>
-        <th className="p-4 text-left">Employee ID</th>
-        <th className="p-4 text-left">ID</th>
-        <th className="p-4 text-left">Title</th>
-        <th className="p-4 text-left">Priority</th>
-        <th className="p-4 text-left">Timestamp</th>
-        <th className="p-4 text-left">Status</th>
-        <th className="p-4 text-left">Action</th>
-      </tr>
-    </thead>
-    <tbody>
-      {tickets.filter(t => t.Status === 'Approved').map((ticket, i) => (
-        <tr key={i} className="border-t hover:bg-gray-50">
-          <td className="p-4">{ticket.EmployeeID || 'EMP-001'}</td>
-          <td className="p-4 font-semibold">{ticket.ID}</td>
-          <td className="p-4">{ticket.Title}</td>
-          <td className="p-4">{ticket.Priority}</td>
-          <td className="p-4">{ticket.Timestamp}</td>
-          <td className="p-4">
-            <span className="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-800">Approved</span>
-          </td>
-          <td className="p-4">
-            <Button
-              onClick={() => handleStatusUpdate(ticket.ID, 'Completed')}
-              className="bg-green-600 text-white text-xs px-3 py-1"
-            >
-              Completed
-            </Button>
-          </td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
-</div>
-
-{/* 3️⃣ Completed Tickets Table */}
-<h3 className="text-lg font-bold text-gray-700 mt-10">Completed Tickets</h3>
-<div className="bg-white rounded-xl shadow overflow-x-auto">
-  <table className="min-w-full text-sm text-gray-700">
-    <thead className="bg-gray-200 text-gray-800 font-semibold">
-      <tr>
-        <th className="p-4 text-left">Employee ID</th>
-        <th className="p-4 text-left">ID</th>
-        <th className="p-4 text-left">Title</th>
-        <th className="p-4 text-left">Priority</th>
-        <th className="p-4 text-left">Timestamp</th>
-        <th className="p-4 text-left">Status</th>
-      </tr>
-    </thead>
-    <tbody>
-      {tickets.filter(t => t.Status === 'Completed').map((ticket, i) => (
-        <tr key={i} className="border-t hover:bg-gray-50">
-          <td className="p-4">{ticket.EmployeeID || 'EMP-001'}</td>
-          <td className="p-4 font-semibold">{ticket.ID}</td>
-          <td className="p-4">{ticket.Title}</td>
-          <td className="p-4">{ticket.Priority}</td>
-          <td className="p-4">{ticket.Timestamp}</td>
-          <td className="p-4">
-            <span className="px-2 py-1 text-xs rounded-full bg-green-100 text-green-800">Completed</span>
-          </td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
-</div>
-
-
-
-
-          
+          {/* Completed Tickets */}
+          <h3 className="text-lg font-bold text-gray-700 mt-10">Completed Tickets</h3>
+          <div className="bg-white rounded-xl shadow overflow-x-auto">
+            <table className="min-w-full text-sm text-gray-700">
+              <thead className="bg-gray-200 text-gray-800 font-semibold">
+                <tr>
+                  <th className="p-4 text-left">Employee Name</th>
+                  <th className="p-4 text-left">ID</th>
+                  <th className="p-4 text-left">Title</th>
+                  <th className="p-4 text-left">Priority</th>
+                  <th className="p-4 text-left">Timestamp</th>
+                  <th className="p-4 text-left">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tickets.filter(t => t.Status === 'Completed').map((ticket, i) => (
+                  <tr key={i} className="border-t hover:bg-gray-50">
+                    <td className="p-4">{ticket.Name}</td>
+                    <td className="p-4 font-semibold">{ticket.ID}</td>
+                    <td className="p-4">{ticket.Title}</td>
+                    <td className="p-4">{ticket.Priority}</td>
+                    <td className="p-4">{formatDate(ticket.Timestamp)}</td>
+                    <td className="p-4">
+                      <span className="px-2 py-1 text-xs rounded-full bg-green-100 text-green-800">Completed</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

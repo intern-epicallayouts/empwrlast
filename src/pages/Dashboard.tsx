@@ -20,6 +20,8 @@ import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
 import { UserCircle } from 'lucide-react'; 
 import { Bell } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import RequireLogin from '@/components/ui/RequireLogin';
 
 ChartJS.register(ArcElement, Tooltip, Legend);
 
@@ -31,6 +33,9 @@ type SidebarItem = {
 };
 
 const Dashboard = () => {
+  if (!localStorage.getItem('userEmail')) {
+    return <RequireLogin />;
+  }
   // State for monthly hours
   const [monthHours, setMonthHours] = useState<number | null>(null);
   const [monthTarget, setMonthTarget] = useState(192); // Default: 48*4
@@ -48,6 +53,7 @@ const Dashboard = () => {
   const [pendingLeaveCount, setPendingLeaveCount] = useState<number | null>(null);
   const [pendingDocCount, setPendingDocCount] = useState<number | null>(null);
   const [pendingLoading, setPendingLoading] = useState(true);
+  const { logout } = useAuth();
 
   // Apps Script URLs for leave and document requests
   const LEAVE_APP_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwiM7SKXbTc0EYAqDqUjRrwzJq8c2_8gYVd_tOi85TV1TRlqSxYI7x91YG4gHt65d5HWw/exec';
@@ -270,6 +276,22 @@ const Dashboard = () => {
 
     const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+  function handleClickOutside(event: MouseEvent) {
+    if (
+      profileRef.current &&
+      !profileRef.current.contains(event.target as Node)
+    ) {
+      setIsProfileOpen(false);
+    }
+  }
+  if (isProfileOpen) {
+    document.addEventListener('mousedown', handleClickOutside);
+  }
+  return () => {
+    document.removeEventListener('mousedown', handleClickOutside);
+  };
+}, [isProfileOpen]);
 
   // Optional: Close dropdown when clicking outside
   useEffect(() => {
@@ -293,20 +315,41 @@ const Dashboard = () => {
 }, []);
 
   const [newsData, setNewsData] = useState<NewsItem[]>([]);
-  useEffect(() => {
+useEffect(() => {
   fetch(
-    'https://script.google.com/macros/s/AKfycbzO3pTy2RQCzh5DFNVm83wpSYkyHf9t4dsA25ibY72-nrUxcBy6SQafJvqejicFvZCj/exec?action=getNews'
+    'https://script.google.com/macros/s/AKfycbxdBeibvOx5xqJ4v6hCITckMdMGWefPCpta6sHL0lcySJMnlI0ycTX2vD8_5-fKST47/exec?action=getNews'
   )
     .then((res) => res.json())
-    .then((data) => {
-      const formatted = data.map((item: any) => ({
-        ...item,
-        fullText: `${item.description}\n\nClick to read more...`,
-      }));
-      setNewsData(formatted);
+    .then(async (data) => {
+      // For each news item, fetch the base64 image
+      const updated = await Promise.all(
+        data.map(async (item) => {
+          if (item.imageId) {
+            const res = await fetch(
+              `https://script.google.com/macros/s/AKfycbxdBeibvOx5xqJ4v6hCITckMdMGWefPCpta6sHL0lcySJMnlI0ycTX2vD8_5-fKST47/exec?action=getImage&id=${item.imageId}`
+            );
+            const base64 = await res.text();
+            return {
+              ...item,
+              image: `data:image/png;base64,${base64}`, // 👈 Embed image as base64
+              fullText: `${item.description}\n`,
+            };
+          } else {
+            return {
+              ...item,
+              image: '', // No image available
+              fullText: `${item.description}\n`,
+            };
+          }
+        })
+      );
+
+      setNewsData(updated);
     })
     .catch((err) => console.error('Failed to fetch news:', err));
 }, []);
+
+
 
 
   // Format join date if it's in a different format
@@ -334,7 +377,17 @@ const Dashboard = () => {
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const handleLogout = () => {
+    console.log('Logout initiated...');
+    console.log('localStorage before clear:', { ...localStorage });
+    
+    // Clear localStorage
     localStorage.clear();
+    console.log('localStorage after clear:', { ...localStorage });
+    
+    // Call AuthContext logout
+    logout();
+    
+    // Navigate to login page
     navigate('/');
   };
 
@@ -407,7 +460,6 @@ const Dashboard = () => {
           color: 'text-red-600',
         },
   ];
-
   const sidebarItems: SidebarItem[] = [
     { title: 'Timesheet', icon: Clock, path: '/timesheet' },
     { title: 'Leave Request', icon: CalendarIcon, path: '/leave' },
@@ -415,8 +467,7 @@ const Dashboard = () => {
     { title: 'Document Request', icon: Lock, path: '/requests' },
     { title: 'Training & Courses', icon: Book, path: '/training' },
     { title: 'Company Achievements', icon: BarChart2, path: '/company' },
-    { title: 'Help & Support', icon: HelpCircle, path: '/help' },
-
+    { title: 'Help & Support', icon: HelpCircle, path: '/help' }
   ];
   type NewsItem = {
   title: string;
@@ -424,8 +475,6 @@ const Dashboard = () => {
   image: string;
   fullText: string;
 };
-
-
   const confettiConfig = {
     angle: 60,
     spread: 100,
@@ -438,7 +487,6 @@ const Dashboard = () => {
     height: '8px',
     colors: ['#00C9A7', '#FFD93D', '#FF6B6B', '#6A67CE'],
   };
-
   const triggerCelebration = () => {
     setShowConfetti(true);
     setShowPopup(true);
@@ -448,19 +496,17 @@ const Dashboard = () => {
       setShowPopup(false);
     }, 2000);
   };
-
-  
-  
-
   const leaveSummaryString = localStorage.getItem('leaveSummary');
   const leaveSummary = leaveSummaryString ? JSON.parse(leaveSummaryString) : null;
-
   const leaveLabels = ['Casual Leave', 'Sick Leave', 'Earned Leave'];
-  const leaveValues = leaveSummary ? [leaveSummary.casual || 0, leaveSummary.sick || 0, leaveSummary.earned || 0] : [10, 3, 3];
+  // Subtract CsT, ST, ET from casual, sick, earned respectively
+  const casual = leaveSummary ? (leaveSummary.casual || 0) - (leaveSummary.cst || 0) : 0;
+  const sick = leaveSummary ? (leaveSummary.sick || 0) - (leaveSummary.ST || 0) : 0;
+  const earned = leaveSummary ? (leaveSummary.earned || 0) - (leaveSummary.ET || 0) : 3;
+  const leaveValues = [casual, sick, earned];
   const totalLeaveDays = leaveValues.reduce((sum, val) => sum + val, 0);
   const leaveColors = ['#3B82F6', '#EF4444', '#10B981'];
   const [showTimeTracker, setShowTimeTracker] = useState(false);
-
   const leavePieData = {
     labels: leaveLabels,
     datasets: [
@@ -473,7 +519,6 @@ const Dashboard = () => {
       },
     ],
   };
-
   const leavePieOptions = {
     responsive: true,
     maintainAspectRatio: false,
@@ -481,61 +526,94 @@ const Dashboard = () => {
       legend: { position: 'bottom' as const },
     },
   };
-
   const [upcomingHolidays, setUpcomingHolidays] = useState([]);
   const [holidayDates, setHolidayDates] = useState([]);
   const [loading, setLoading] = useState(false);
   const holidayCache = {};
+  
+  // Use the same backend URL as LeaveManagement and AdminLeaveManager
+  const HOLIDAYS_URL = 'https://script.google.com/macros/s/AKfycbzjcXK9olWAHt1y9LCR4h63q9TzRttOHStTCq9wVAbwRSJWyfRpib1Wa-gnayKaMZIG/exec';
+  
+  // Format date function - same as LeaveManagement
+  const formatDateForHolidays = (dateStr: string) => {
+    if (!dateStr) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+    
+    if (dateStr.includes('T')) {
+      const date = new Date(dateStr);
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+    
+    const date = new Date(dateStr);
+    if (!isNaN(date.getTime())) {
+      return date.toISOString().split('T')[0];
+    }
+    return dateStr;
+  };
+  
+  // Helper function to format date for display
+  const formatDate = (dateString: string) => {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    return date.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    });
+  };
+  
   const fetchHolidaysForMonth = async (month, year) => {
   const cacheKey = `${year}-${String(month).padStart(2, '0')}`;
-
-  // If data is cached, use it directly
   if (holidayCache[cacheKey]) {
     setUpcomingHolidays(holidayCache[cacheKey].upcomingHolidays);
     setHolidayDates(holidayCache[cacheKey].holidayDates);
     return;
   }
-
   setLoading(true);
   try {
-    const dateString = `${year}-${String(month).padStart(2, '0')}-01`;
-    const response = await fetch(
-      `https://script.google.com/macros/s/AKfycbzqbF6hOx0KmXNoN51DoE-aIhDoy70d7_rDzeacejz1i_4ES7Nmt9JdVE4DjWWkw3Og/exec?action=getHolidays&date=${dateString}`
-    );
+    const response = await fetch(`${HOLIDAYS_URL}?action=getHolidays`);
     const data = await response.json();
-
-    const dateStrings = data.map(h => {
-      const [dd, mm, yyyy] = h.date.split('/');
-      return `${yyyy}-${mm}-${dd}`;
-    });
-
-    // Set to state
-    setUpcomingHolidays(data);
-    setHolidayDates(dateStrings);
-
-    // Store in cache
-    holidayCache[cacheKey] = {
-      upcomingHolidays: data,
-      holidayDates: dateStrings,
-    };
-
+    console.log('Raw holiday data from backend:', data);
+    
+    if (Array.isArray(data)) {
+      const holidays = data.map((h: any) => ({
+        date: h.date || h.Date,
+        name: h.title || h.Title,
+        category: h.category || h.Category,
+      }));
+      
+      console.log('Processed holidays:', holidays);
+      
+      // Filter holidays for the requested month and year
+      const filteredHolidays = holidays.filter(h => {
+        const holidayDate = new Date(formatDateForHolidays(h.date));
+        console.log(`Holiday: ${h.name}, Date: ${h.date}, Formatted: ${formatDateForHolidays(h.date)}, Month: ${holidayDate.getMonth() + 1}, Year: ${holidayDate.getFullYear()}`);
+        return holidayDate.getFullYear() === year && holidayDate.getMonth() + 1 === month;
+      });
+      
+      console.log(`Filtered holidays for ${month}/${year}:`, filteredHolidays);
+      
+      setUpcomingHolidays(filteredHolidays);
+      setHolidayDates(filteredHolidays.map(h => formatDateForHolidays(h.date)));
+      holidayCache[cacheKey] = {
+        upcomingHolidays: filteredHolidays,
+        holidayDates: filteredHolidays.map(h => formatDateForHolidays(h.date)),
+      };
+    }
   } catch (error) {
     console.error("Failed to fetch holidays", error);
   } finally {
     setLoading(false);
   }
 };
-
-
-
 // Fetch current month on mount
 useEffect(() => {
   const today = new Date();
   fetchHolidaysForMonth(today.getMonth() + 1, today.getFullYear());
-
 }, []);
-
-
 const scriptUrl = 'https://script.google.com/macros/s/AKfycbz0b9c2rTYUGRSyVbbsXVcnenIFOIbsuQY2JrvP_Ar65QW1fIJcv61Y39aXA-VOing0dg/exec';
 const [profileImage, setProfileImage] = useState<string | null>(null);
 const [profileLoading, setProfileLoading] = useState(true);
@@ -585,15 +663,14 @@ const [profileLoading, setProfileLoading] = useState(true);
 
       {/* Logout */}
       <button
-        onClick={() => {
-          localStorage.clear();
-          navigate('/');
-        }}
-        className="w-full px-4 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
-      >
-        <LogOut className="w-4 h-4" />
-        Logout
-      </button>
+      onClick={() => {
+        handleLogout();
+      }}
+      className="w-full px-4 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
+    >
+      <LogOut className="w-4 h-4" />
+      Logout
+    </button>
     </div>
   )}
 </div>
@@ -629,21 +706,29 @@ const [profileLoading, setProfileLoading] = useState(true);
           {/* Fixed News Ticker */}
       {/* Fixed News Ticker - Right to Left Animation */}
           {/* This goes directly inside your dashboard main layout, just below the top nav */}
-          <div className="w-full bg-transparent px-0 -mt-2 mb-2">
-            <div className="overflow-hidden w-full">
-              <div className="flex animate-scroll-left items-center space-x-6 pl-4 pr-6">
-                {newsData.map((item, idx) => (
-                  <div
-                    key={idx}
-                    onClick={() => setSelectedNews(item)}
-                    className="min-w-[300px] bg-gradient-to-r from-[#32d399] via-[#16a085] to-[#0e7662] text-white font-semibold text-base px-6 py-3 rounded-lg shadow-md cursor-pointer hover:brightness-110 transition whitespace-nowrap"
-                  >
-                    {item.title}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+        {/* Fixed News Ticker - Seamless Loop Animation */}
+<div className="w-full bg-transparent px-0 -mt-2 mb-2">
+  <div className="overflow-hidden w-full relative">
+    <div
+      className="flex animate-scroll-left items-center space-x-6 pl-4 pr-6"
+      style={{
+        width: `${newsData.length * 2 * 320}px`, // 2x for seamless loop, 320px per item
+        minWidth: '100%',
+      }}
+    >
+      {[...newsData, ...newsData].map((item, idx) => (
+        <div
+          key={idx}
+          onClick={() => setSelectedNews(item)}
+          className="min-w-[300px] bg-gradient-to-r from-[#32d399] via-[#16a085] to-[#0e7662] text-white font-semibold text-base px-6 py-3 rounded-lg shadow-md cursor-pointer hover:brightness-110 transition whitespace-nowrap"
+        >
+          {item.title}
+        </div>
+      ))}
+    </div>
+  </div>
+</div>
+
           {/* Welcome and Working Time */}
           <div className="mb-8 grid grid-cols-1 md:grid-cols-3 gap-6">
               {/* Updated Welcome Card */}
@@ -684,7 +769,7 @@ const [profileLoading, setProfileLoading] = useState(true);
                     )}
                     <div className="w-full bg-gray-200 rounded-full h-3 mb-4">
                       {weekLoading || weekHours === null ? (
-                        <div className="bg-gray-300 h-3 rounded-full animate-pulse" style={{ width: '100%' }} />
+                        <div className="bg-gray-300 h-3 rounded-full animate-pulse w-full" />
                       ) : (
                         <div
                           className="bg-green-500 h-3 rounded-full transition-all duration-500"
@@ -787,7 +872,7 @@ const [profileLoading, setProfileLoading] = useState(true);
 
                   <h2 className="text-xl font-bold text-green-700 mb-4 flex items-center gap-2">
                     <CalendarIcon className="w-5 h-5 text-green-600" />
-                    Upcoming Holidays
+                    This Month's Holidays
                   </h2>
                   <div className="react-calendar-wrapper rounded-xl overflow-hidden">
                     <div className="react-calendar-wrapper rounded-xl overflow-hidden relative min-h-[320px]">
@@ -798,20 +883,28 @@ const [profileLoading, setProfileLoading] = useState(true);
                       )}
                       <Calendar
                         onActiveStartDateChange={({ activeStartDate }) => {
-                          const month = activeStartDate.getMonth() + 1;
-                          const year = activeStartDate.getFullYear();
-                          fetchHolidaysForMonth(month, year);
+                          if (activeStartDate) {
+                            fetchHolidaysForMonth(activeStartDate.getMonth() + 1, activeStartDate.getFullYear());
+                          }
                         }}
                         tileClassName={({ date }) => {
-                          const current = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+                          const year = date.getFullYear();
+                          const month = String(date.getMonth() + 1).padStart(2, '0');
+                          const day = String(date.getDate()).padStart(2, '0');
+                          const dateStr = `${year}-${month}-${day}`;
+                          
+                          // Check for holidays using the same logic as LeaveManagement
+                          const isHoliday = upcomingHolidays.some((holiday) => {
+                            const formattedHolidayDate = formatDateForHolidays(holiday.date);
+                            return formattedHolidayDate === dateStr;
+                          });
+                          
                           const today = new Date();
                           const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-
-                          const isHoliday = holidayDates.includes(current);
-                          const isToday = current === todayStr;
+                          const isToday = dateStr === todayStr;
 
                           if (isToday && isHoliday) return 'bg-purple-700 text-white font-semibold rounded-md';
-                          if (isHoliday) return 'bg-green-700 text-white font-semibold rounded-md';
+                          if (isHoliday) return 'bg-green-200 text-green-800 font-semibold rounded-full';
                           if (isToday) return 'bg-blue-500 text-white font-semibold rounded-md';
 
                           return '';
@@ -820,73 +913,97 @@ const [profileLoading, setProfileLoading] = useState(true);
                       />
                     </div>
                   </div>
-                  {/* Upcoming holidays list below the calendar */}
-                  <ul className="mt-4 text-sm text-gray-700 space-y-2">
-                    {[...upcomingHolidays]
-                      .sort((a, b) => {
-                        // Parse date strings in format dd/mm/yyyy
-                        const parse = (d) => {
-                          if (!d) return 0;
-                          const [dd, mm, yyyy] = d.split('/');
-                          return new Date(`${yyyy}-${mm}-${dd}`).getTime();
-                        };
-                        return parse(a.date) - parse(b.date);
-                      })
-                      .map((h, i) => (
-                        <li key={i} className="flex items-center justify-between bg-gray-50 rounded px-3 py-2 shadow-sm">
-                          <div>
-                            <span className="font-semibold text-green-800">{h.holiday}</span>
-                            <span className="text-xs font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full ml-2">{h.type}</span>
-                          </div>
-                          <span className="text-green-700 font-semibold text-sm">
-                            {h.date}
-                          </span>
-                        </li>
-                      ))}
-                  </ul>
+                  
+                  {/* This Month's Holidays - Vertical scrollable list */}
+                  <div className="mt-4">
+                    <h4 className="text-sm font-semibold mb-3 text-gray-700">This Month's Holidays</h4>
+                    <div className="max-h-20 overflow-y-auto scrollbar-thin scrollbar-thumb-green-400 scrollbar-track-gray-100">
+                      <ul className="space-y-2">
+                        {(() => {
+                          const currentDate = new Date();
+                          const currentMonth = currentDate.getMonth(); // 0-11
+                          const currentYear = currentDate.getFullYear();
+                          
+                          const filteredHolidays = upcomingHolidays.filter(h => {
+                            const holidayDate = new Date(formatDateForHolidays(h.date));
+                            return holidayDate.getFullYear() === currentYear && 
+                                   holidayDate.getMonth() === currentMonth;
+                          });
+                          
+                          if (filteredHolidays.length === 0) {
+                            return (
+                              <li className="text-center text-gray-400 py-4">
+                                No Public Holidays this month
+                              </li>
+                            );
+                          }
+                          
+                          return filteredHolidays.map((holiday, idx) => (
+                            <li key={idx} className="flex items-center justify-between bg-gray-50 rounded px-3 py-2 shadow-sm">
+                              <div>
+                                <span className="font-semibold text-green-800">{holiday.name}</span>
+                                {holiday.category && (
+                                  <span className="text-xs font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full ml-2">
+                                    {holiday.category}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-green-700 font-semibold text-sm">
+                                {formatDate(holiday.date)}
+                              </span>
+                            </li>
+                          ));
+                        })()}
+                      </ul>
+                    </div>
+                  </div>
 
                 </div>
               </div>
-       
-      {/* News Modal */}
+          {/* News Modal */}
           {selectedNews && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4 py-8 overflow-auto">
-              <div className="bg-white rounded-2xl shadow-xl w-[90%] max-w-4xl p-8 relative">
-                <h2 className="text-3xl font-bold text-green-800 mb-4">
-                  {selectedNews.title}
-                </h2>
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4 py-8 overflow-auto">
+    <div className="bg-white rounded-2xl shadow-xl w-[90%] max-w-4xl p-8 relative">
+      <h2 className="text-3xl font-bold text-green-800 mb-4">
+        {selectedNews.title}
+      </h2>
 
-                {selectedNews.image && (
-      selectedNews.image.includes('drive.google.com') ||
-      /\.(pdf)$/i.test(selectedNews.image) ? (
-        <iframe
-          src={selectedNews.image}
-          title="PDF Preview"
-          className="w-full h-96 mb-6 rounded shadow"
-        />
+      {selectedNews.image ? (
+        <>
+          
+          <img
+            src={selectedNews.image}
+
+            alt="News"
+            className="rounded-xl w-full h-64 object-cover mb-6 shadow"
+            onError={(e) => {
+              // Hide broken images
+              e.currentTarget.style.display = 'none';
+            }}
+          />
+        </>
       ) : (
-        <img
-          src={selectedNews.image}
-          alt="News"
-          className="rounded-xl w-full h-64 object-cover mb-6 shadow"
-        />
-      )
-    )}
-                <p className="text-gray-800 text-lg leading-relaxed mb-8 whitespace-pre-line">
-                  {selectedNews.fullText}
-                </p>
+        <p className="text-gray-500 italic mb-4">No image preview available.</p>
+      )}
 
-                <div className="flex justify-end">
-                  <button
-                    onClick={() => setSelectedNews(null)}
-                    className="bg-green-100 text-green-800 px-6 py-2 rounded hover:bg-green-200 transition text-base font-semibold"
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+      <p className="text-gray-800 text-lg leading-relaxed mb-8 whitespace-pre-line">
+        {selectedNews.fullText}
+      </p>
+
+      <div className="flex justify-end">
+        <button
+          onClick={() => setSelectedNews(null)}
+          className="bg-green-100 text-green-800 px-6 py-2 rounded hover:bg-green-200 transition text-base font-semibold"
+        >
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+)}
+
+
+
            
         </main>
       </div>

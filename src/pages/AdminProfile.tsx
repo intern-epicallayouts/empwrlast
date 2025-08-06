@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Home, Upload } from 'lucide-react';
+import { Bell, Home, Upload } from 'lucide-react';
 import NotificationBell from '@/components/ui/NotificationBell';
+import RequireLogin from '@/components/ui/RequireLogin';
 
 const BASE_PATH = 'https://script.google.com/macros/s/AKfycbz0b9c2rTYUGRSyVbbsXVcnenIFOIbsuQY2JrvP_Ar65QW1fIJcv61Y39aXA-VOing0dg/exec';
 
@@ -41,11 +42,14 @@ const Field = ({ label, value }: { label: string; value: string | number }) => (
 );
 
 const AdminProfile = () => {
+  if (!localStorage.getItem('userEmail')) {
+    return <RequireLogin />;
+  }
   const navigate = useNavigate();
   const [adminProfile, setAdminProfile] = useState<AdminProfileData | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
 
   useEffect(() => {
     // Use userId and userRole for admin, fallback to EMP_ID for employees
@@ -88,21 +92,18 @@ const AdminProfile = () => {
           } else {
             setImageUrl(null);
           }
-        } else {
-          alert('Admin profile not found.');
         }
       })
       .catch(err => {
         console.error('Fetch error:', err);
-        alert('Failed to fetch admin profile.');
       });
   }, []);
-
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !adminProfile) return;
 
+    setIsUploading(true);
     const userRole = localStorage.getItem('userRole');
     const role = userRole === 'admin' ? 'Admin' : 'Employees';
 
@@ -134,19 +135,29 @@ const AdminProfile = () => {
           } catch (err) {
             setImageUrl(null);
           }
-          alert('Image uploaded successfully');
+          setIsUploading(false);
+          window.location.reload(); // Reload the page after successful upload
         } else {
-          alert('Image upload failed');
+          setIsUploading(false);
+          window.location.reload(); // Reload the page after successful upload
         }
       } catch (error) {
         console.error('Upload error:', error);
+        setIsUploading(false);
         alert('Upload failed');
       }
     };
     reader.readAsDataURL(file);
   };
 
-  if (!adminProfile) return <div className="p-6 text-center">Loading admin profile...</div>;
+  if (!adminProfile) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-white space-y-4">
+        <div className="w-12 h-12 border-4 border-green-500 border-t-transparent rounded-full animate-spin"></div>
+        <p className="text-gray-600 text-sm">Loading profile...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row">
@@ -160,7 +171,12 @@ const AdminProfile = () => {
         </div>
         <div className="flex items-center space-x-6">
           <span className="text-lg font-bold text-green-800">EMPWR</span>
-          <NotificationBell />
+          <button
+            onClick={() => navigate('/admin/notifications')}
+            className="relative text-green-800 hover:text-green-900"
+          >
+            <Bell className="h-5 w-5" />
+          </button>
           <button onClick={() => navigate('/admin')} className="text-green-800 hover:bg-green-100 p-2 rounded-full">
             <Home className="h-5 w-5" />
           </button>
@@ -169,11 +185,16 @@ const AdminProfile = () => {
 
       <aside className="w-full md:w-1/4 bg-white p-4 border-r pt-24">
         <div className="text-center">
-          <div className="w-32 h-32 mx-auto mb-4 rounded-full bg-green-100 overflow-hidden">
-            {imageUrl ? (
+          <div className="w-32 h-32 mx-auto mb-4 rounded-full bg-green-100 overflow-hidden relative">
+            {isUploading ? (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-green-50">
+                <div className="w-8 h-8 border-2 border-green-500 border-t-transparent rounded-full animate-spin mb-2"></div>
+                <p className="text-xs text-green-700">Uploading...</p>
+              </div>
+            ) : imageUrl ? (
               <img src={imageUrl} alt="Admin" className="w-full h-full object-cover rounded-full" />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-green-600 text-6xl font-bold bg-green-50">A</div>
+              <div className="w-full h-full flex items-center justify-center text-green-600 text-6xl font-bold bg-green-50">{adminProfile.adminName[0]}</div>
             )}
           </div>
           <h2 className="text-xl font-semibold">{adminProfile.adminName}</h2>
@@ -181,7 +202,14 @@ const AdminProfile = () => {
 
           <label className="mt-6 text-green-600 hover:underline text-sm flex items-center justify-center gap-1 cursor-pointer">
             <Upload size={14} /> Upload New Photo
-            <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+            <input 
+              ref={fileInputRef} 
+              type="file" 
+              accept="image/*" 
+              onChange={handleImageUpload} 
+              className="hidden" 
+              disabled={isUploading}
+            />
           </label>
         </div>
       </aside>
@@ -201,7 +229,6 @@ const AdminProfile = () => {
           <Field label="Status" value={adminProfile.adminStatus} />
         </CardSection>
 
-
         <CardSection title="Personal Information">
           <Field label="Phone" value={adminProfile.phone || ''} />
           <Field label="Date of Birth" value={adminProfile.dob.split('T')[0] || ''} />
@@ -213,6 +240,4 @@ const AdminProfile = () => {
   );
 }
 
-
 export default AdminProfile;
-

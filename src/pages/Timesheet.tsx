@@ -13,22 +13,36 @@ import {
 } from '@/components/ui/select';
 import styles from './Timesheet.module.css';
 import {  Bell, Home, User, UserCircle } from 'lucide-react';
+import RequireLogin from '@/components/ui/RequireLogin';
 
 
-const COLORS = ['#FF69B4', '#FFA500', '#00CED1', '#4CAF50', '#8E44AD'];
+const COLORS = [
+  '#FF69B4', '#FFA500', '#00CED1', '#4CAF50', '#8E44AD',
+  '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FECA57',
+  '#FF9FF3', '#54A0FF', '#5F27CD', '#00D2D3', '#FF9F43',
+  '#3742FA', '#2F3542', '#FF3838', '#FF6348', '#70A1FF',
+  '#A4B0BE', '#57606F', '#2ED573', '#FFA502', '#FF6B81'
+];
 // Main timesheet actions URL (keep original)
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyo3pCBPS_ZvK6h4kQbmOU_cZtUnEr4Lw_SbuPZ9Zi3C6pLsk0CFxMYA196bvFwY0XcvA/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzzTJhqk26mjgon8mGTuJmNC-yylkjOz5mNItVe9gD8PNL_5IH4Y_vTPFkP-JqFpvAkfQ/exec";
 // AdminProject URL for fetching active projects only
 const PROJECTS_URL = "https://script.google.com/macros/s/AKfycbwWy9JiCu0WPRQjDyEe5tG6LrdQSxIYkLPJS94bsOJsQwRovMz24oADW9SaY3EddjwT/exec";
 
-// Project names in consistent order for color assignment
-const PROJECT_NAMES = ['Alpha', 'Beta', 'Gamma', 'Delta'];
-
-// Function to get consistent color for a project
+// Function to get consistent color for a project using string hash
 const getProjectColor = (projectName: string) => {
-  const index = PROJECT_NAMES.indexOf(projectName);
-  return index >= 0 ? COLORS[index % COLORS.length] : COLORS[0];
+  if (!projectName) return COLORS[0];
   
+  // Simple hash function to convert project name to a consistent index
+  let hash = 0;
+  for (let i = 0; i < projectName.length; i++) {
+    const char = projectName.charCodeAt(i);
+    hash = ((hash << 5) - hash) + char;
+    hash = hash & hash; // Convert to 32-bit integer
+  }
+  
+  // Get absolute value and mod by colors length for consistent color assignment
+  const colorIndex = Math.abs(hash) % COLORS.length;
+  return COLORS[colorIndex];
 };
 
 interface TimesheetEntry {
@@ -169,13 +183,22 @@ export default function Timesheet() {
   const [filterStartDate, setFilterStartDate] = useState<string>('');
   const [expandedEntries, setExpandedEntries] = useState<Set<string>>(new Set()); // Track expanded timesheet entries
   const [refreshTrigger, setRefreshTrigger] = useState(0); // Force re-render for running task heights
+  const [isCheckingOut, setIsCheckingOut] = useState(false); // Prevent timer restoration after checkout
+  const [hasRecentEntry, setHasRecentEntry] = useState(false); // Track recent entries for immediate display
   
+  // Checkout popup state
+  const [showCheckoutModal, setShowCheckoutModal] = useState(false);
+  const [checkoutTaskEdit, setCheckoutTaskEdit] = useState('');
   
   // Add Entry form state
   const [addEntryProject, setAddEntryProject] = useState('');
   const [addEntryTask, setAddEntryTask] = useState('');
   const [addEntryStartTime, setAddEntryStartTime] = useState('');
   const [addEntryEndTime, setAddEntryEndTime] = useState('');
+
+  if (!localStorage.getItem('userEmail')) {
+    return <RequireLogin />;
+  }
 
   // Debug function to check and set spreadsheetId if needed
   const ensureSpreadsheetId = () => {
@@ -389,31 +412,36 @@ export default function Timesheet() {
             console.log('Final filtered logs:', filteredLogs);
             
             // Check for running tasks (entries with empty end time) and restore timer state
-            const today = new Date().toISOString().split('T')[0];
-            const todayEntries = filteredLogs[today] || [];
-            const runningEntry = todayEntries.find(entry => 
-              !entry.end || entry.end === '' || entry.end === null
-            );
-            
-            if (runningEntry) {
-              console.log('Found running task from backend:', runningEntry);
+            // But only if we're not in the middle of a checkout process
+            if (!isCheckingOut) {
+              const today = new Date().toISOString().split('T')[0];
+              const todayEntries = filteredLogs[today] || [];
+              const runningEntry = todayEntries.find(entry => 
+                !entry.end || entry.end === '' || entry.end === null
+              );
               
-              // Restore timer state
-              setTimerRunning(true);
-              setTimerPaused(false);
-              setCurrentTask({
-                project: runningEntry.project,
-                task: runningEntry.task,
-                start: runningEntry.start,
-                end: null
-              });
-              setServerStartTime(runningEntry.start);
-              setProject(runningEntry.project);
-              setTask(runningEntry.task);
-              
-              console.log('Restored running task state after refresh');
+              if (runningEntry) {
+                console.log('Found running task from backend:', runningEntry);
+                
+                // Restore timer state
+                setTimerRunning(true);
+                setTimerPaused(false);
+                setCurrentTask({
+                  project: runningEntry.project,
+                  task: runningEntry.task,
+                  start: runningEntry.start,
+                  end: null
+                });
+                setServerStartTime(runningEntry.start);
+                setProject(runningEntry.project);
+                setTask(runningEntry.task);
+                
+                console.log('Restored running task state after refresh');
+              } else {
+                console.log('No running task found in today\'s entries');
+              }
             } else {
-              console.log('No running task found in today\'s entries');
+              console.log('Checkout in progress - skipping running task restoration');
             }
           } else {
             console.log('No logs in response, setting empty logs');
@@ -444,7 +472,7 @@ export default function Timesheet() {
     } finally {
       setLoading(false);
     }
-  }, [fetchTimesheetData]);
+  }, [fetchTimesheetData, isCheckingOut]);
 
   // Fetch active projects from Apps Script (AdminProject URL)
   useEffect(() => {
@@ -484,20 +512,44 @@ export default function Timesheet() {
   // Timer to refresh running task heights in real-time
   useEffect(() => {
     let refreshTimer: NodeJS.Timeout;
-    
     // Check if there are any running tasks
     const hasRunningTasks = Object.values(logs).some(dayLogs => 
       dayLogs.some(entry => !entry.end || entry.end === '')
     ) || timerRunning;
-    
     if (hasRunningTasks) {
       refreshTimer = setInterval(() => {
         setRefreshTrigger(prev => prev + 1);
       }, 30000); // Update every 30 seconds to keep heights current
     }
-    
     return () => clearInterval(refreshTimer);
   }, [logs, timerRunning]);
+
+  // Timer to check at 21:00 if user is checked in but not checked out, and send reminder email
+  useEffect(() => {
+    let reminderTimer: NodeJS.Timeout;
+    function checkAndSendReminder() {
+      if (timerRunning && currentTask) {
+        const now = new Date();
+        const hour = now.getHours();
+        const minute = now.getMinutes();
+        // If time is 21:00 (9 PM) and not checked out
+        if (hour === 21 && minute === 0) {
+          const userEmail = localStorage.getItem('userEmail');
+          if (userEmail) {
+            // Call backend to send reminder email
+            submitToGoogleScript({
+              action: 'sendCheckoutReminder',
+              email: userEmail
+            });
+            console.log('Sent checkout reminder email to', userEmail);
+          }
+        }
+      }
+    }
+    // Check every minute
+    reminderTimer = setInterval(checkAndSendReminder, 60000);
+    return () => clearInterval(reminderTimer);
+  }, [timerRunning, currentTask]);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 const profileRef = useRef<HTMLDivElement>(null);
 
@@ -697,10 +749,10 @@ useEffect(() => {
       
       console.log('Check-in submitted to Google Script');
       
-      // Reload timesheet data after a short delay to ensure backend is updated
+      // Reload timesheet data immediately to show the new entry
       setTimeout(() => {
         loadTimesheetData();
-      }, 1000);
+      }, 500); // Reduced delay for faster updates
     } catch (error) {
       console.error('Error checking in:', error);
       alert('Error checking in');
@@ -755,7 +807,7 @@ useEffect(() => {
         end: endTimeFormatted
       });
 
-      // Update local logs optimistically
+      // Update local logs optimistically and force visual refresh
       const today = new Date().toISOString().split('T')[0];
       const newEntry = { 
         project: addEntryProject, 
@@ -763,10 +815,20 @@ useEffect(() => {
         start: startTimeFormatted, 
         end: endTimeFormatted 
       };
-      setLogs(prev => ({
-        ...prev,
-        [today]: [...(prev[today] || []), newEntry]
-      }));
+      
+      // Update logs immediately
+      setLogs(prev => {
+        const updatedLogs = {
+          ...prev,
+          [today]: [...(prev[today] || []), newEntry]
+        };
+        console.log('Optimistically updated logs:', updatedLogs);
+        return updatedLogs;
+      });
+      
+      // Force a visual refresh for running task heights
+      setRefreshTrigger(prev => prev + 1);
+      setHasRecentEntry(true);
       
       // Reset form and close modal
       setAddEntryProject('');
@@ -777,10 +839,14 @@ useEffect(() => {
       
       console.log('Completed entry added to Google Script');
       
-      // Reload timesheet data after a short delay
+      // Reload timesheet data immediately to show the new entry
       setTimeout(() => {
         loadTimesheetData();
-      }, 1000);
+        // Reset recent entry flag after data loads
+        setTimeout(() => {
+          setHasRecentEntry(false);
+        }, 1000);
+      }, 500); // Reduced delay to make it appear faster
     } catch (error) {
       console.error('Error adding entry:', error);
       alert('Error adding entry');
@@ -868,8 +934,18 @@ useEffect(() => {
   const handleStop = async () => {
     if (!currentTask || !timerRunning) return;
     
+    // Initialize the checkout modal with current task details
+    setCheckoutTaskEdit(currentTask.task || '');
+    setShowCheckoutModal(true);
+  };
+
+  const handleConfirmCheckout = async () => {
+    if (!currentTask || !timerRunning) return;
+    
     try {
       setLoading(true);
+      setIsCheckingOut(true); // Set checkout flag to prevent timer restoration
+      
       const userEmail = localStorage.getItem('userEmail');
       const empId = localStorage.getItem('userId');
       const endTimeStr = new Date().toTimeString().slice(0, 8);
@@ -881,17 +957,18 @@ useEffect(() => {
         return;
       }
       
-      console.log('Stop data:', { userEmail, empId, endTimeStr });
+      console.log('Checkout data:', { userEmail, empId, endTimeStr, updatedTask: checkoutTaskEdit });
       
-      // Submit stop to Google Apps Script
+      // Submit checkout to Google Apps Script with updated task
       submitToGoogleScript({
         action: 'checkout',
         email: userEmail,
         empId: empId,
-        end: endTimeStr
+        end: endTimeStr,
+        updatedTask: checkoutTaskEdit // Include the updated task description
       });
 
-      // Reset all timer states
+      // Reset all timer states immediately
       setTimerRunning(false);
       setTimerPaused(false);
       setElapsed(0);
@@ -900,28 +977,35 @@ useEffect(() => {
       setTask('');
       setBreaks('');
       setServerStartTime('');
+      setCurrentTask(null);
+      setShowCheckoutModal(false);
+      setCheckoutTaskEdit('');
       
-      // Update local logs
+      // Update local logs with updated task
       const today = new Date().toISOString().split('T')[0];
       setLogs(prev => ({
         ...prev,
         [today]: (prev[today] || []).map(entry => 
           entry.start === currentTask.start && !entry.end 
-            ? { ...entry, end: endTimeStr }
+            ? { ...entry, end: endTimeStr, task: checkoutTaskEdit }
             : entry
         )
       }));
       
-      setCurrentTask(null);
-      console.log('Task stopped and submitted to Google Script');
+      console.log('Task stopped and submitted to Google Script with updated task');
       
-      // Reload timesheet data
+      // Reload timesheet data immediately to show the updated task
       setTimeout(() => {
         loadTimesheetData();
-      }, 1000);
+        // Reset checkout flag after data is loaded
+        setTimeout(() => {
+          setIsCheckingOut(false);
+        }, 500);
+      }, 500); // Reduced delay to make updates appear faster
     } catch (error) {
       console.error('Error stopping task:', error);
       alert('Error stopping task');
+      setIsCheckingOut(false); // Reset flag on error
     } finally {
       setLoading(false);
     }
@@ -1216,23 +1300,7 @@ useEffect(() => {
                       placeholder="Select start date"
                     />
                   </div>
-                  <Button 
-                    onClick={() => setShowAddEntry(true)}
-                    className="bg-green-600 text-white flex items-center gap-2"
-                    disabled={loading}
-                  >
-                    {loading ? (
-                      <>
-                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                        Loading...
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-4 h-4" />
-                        Add Entry
-                      </>
-                    )}
-                  </Button>
+                  
                 </div>
               </div>
             </CardHeader>
@@ -1445,6 +1513,63 @@ useEffect(() => {
                 <Button 
                   variant="outline" 
                   onClick={() => setShowAddEntry(false)}
+                  className="flex-1"
+                  disabled={loading}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {showCheckoutModal && (
+        <div className="fixed inset-0 flex items-center justify-center z-50 bg-black bg-opacity-40">
+          <Card className="w-[400px] shadow-xl border border-red-300 bg-white z-50">
+            <CardHeader><CardTitle>Complete Task</CardTitle></CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <Label className="mb-2 block">Update Task Description</Label>
+                <Textarea 
+                  value={checkoutTaskEdit} 
+                  onChange={(e) => setCheckoutTaskEdit(e.target.value)} 
+                  placeholder="Describe what you accomplished..."
+                  className="mt-1 min-h-[100px]"
+                />
+              </div>
+              <div className="bg-gray-50 p-3 rounded">
+                <div className="text-sm text-gray-600">
+                  <strong>Project:</strong> {currentTask?.project}
+                </div>
+                <div className="text-sm text-gray-600">
+                  <strong>Start Time:</strong> {currentTask?.start}
+                </div>
+                <div className="text-sm text-gray-600">
+                  <strong>Duration:</strong> {currentTask ? formatTime(calculateServerElapsed(serverStartTime) - pausedTime) : '00:00:00'}
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button 
+                  onClick={handleConfirmCheckout} 
+                  className="flex-1 bg-red-600 text-white hover:bg-red-700"
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>
+                      Checking Out...
+                    </>
+                  ) : (
+                    'Complete & Check Out'
+                  )}
+                </Button>
+                <Button 
+                  variant="outline" 
+                  onClick={() => {
+                    setShowCheckoutModal(false);
+                    setCheckoutTaskEdit('');
+                  }}
                   className="flex-1"
                   disabled={loading}
                 >

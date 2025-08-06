@@ -8,28 +8,51 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import RequireLogin from '@/components/ui/RequireLogin';
 
-const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwiM7SKXbTc0EYAqDqUjRrwzJq8c2_8gYVd_tOi85TV1TRlqSxYI7x91YG4gHt65d5HWw/exec'; // Update this with your new deployment URL if it changes
+const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwiM7SKXbTc0EYAqDqUjRrwzJq8c2_8gYVd_tOi85TV1TRlqSxYI7x91YG4gHt65d5HWw/exec';
+
+const HOLIDAYS_URL = 'https://script.google.com/macros/s/AKfycbzjcXK9olWAHt1y9LCR4h63q9TzRttOHStTCq9wVAbwRSJWyfRpib1Wa-gnayKaMZIG/exec';
 
 // Function to get sheet ID from localStorage
-  // Helper function to format date for display
-  const formatDate = (dateString: string) => {
-    if (!dateString) return '';
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric'
-    });
-  };
-
-  const getSheetId = () => {
+const getSheetId = () => {
   try {
     return localStorage.getItem('spreadsheetId') || '';
   } catch (error) {
     console.error('Error accessing localStorage:', error);
     return '';
   }
+};
+
+// Format date function - same as Dashboard
+const formatDateForHolidays = (dateStr: string) => {
+  if (!dateStr) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+  
+  if (dateStr.includes('T')) {
+    const date = new Date(dateStr);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+  
+  const date = new Date(dateStr);
+  if (!isNaN(date.getTime())) {
+    return date.toISOString().split('T')[0];
+  }
+  return dateStr;
+};
+
+// Helper function to format date for display
+const formatDate = (dateString: string) => {
+  if (!dateString) return '';
+  const date = new Date(dateString);
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  });
 };
 
 type LeaveEntry = {
@@ -53,31 +76,31 @@ const initialBalance = {
   compensation: { name: 'Compensation Leave', total: 0, used: 0 },
 };
 
-const HOLIDAYS_URL = 'https://script.google.com/macros/s/AKfycbzqbF6hOx0KmXNoN51DoE-aIhDoy70d7_rDzeacejz1i_4ES7Nmt9JdVE4DjWWkw3Og/exec';
-
 const LeaveManagement = () => {
+  if (!localStorage.getItem('userEmail')) {
+    return <RequireLogin />;
+  }
   // State for public holidays
   const [publicHolidays, setPublicHolidays] = useState<{ date: string; name: string }[]>([]);
   const [holidaysLoading, setHolidaysLoading] = useState(false);
-  // Fetch holidays for a given month and year
+  const [currentViewMonth, setCurrentViewMonth] = useState(new Date().getMonth() + 1);
+  const [currentViewYear, setCurrentViewYear] = useState(new Date().getFullYear());
+  
+  // Fetch holidays for a given month and year - same as Dashboard
   const fetchHolidaysForMonth = (month: number, year: number) => {
     setHolidaysLoading(true);
-    const dateString = `${year}-${String(month).padStart(2, '0')}-01`;
-    fetch(`${HOLIDAYS_URL}?action=getHolidays&date=${dateString}`)
+    setCurrentViewMonth(month);
+    setCurrentViewYear(year);
+    fetch(`${HOLIDAYS_URL}?action=getHolidays`)
       .then(res => res.json())
       .then(data => {
         if (Array.isArray(data)) {
-          setPublicHolidays(data.map(h => ({
-            date: (() => {
-              // Convert dd/mm/yyyy to yyyy-mm-dd
-              if (h.date && h.date.includes('/')) {
-                const [dd, mm, yyyy] = h.date.split('/');
-                return `${yyyy}-${mm}-${dd}`;
-              }
-              return h.date;
-            })(),
-            name: h.holiday || h.name || '',
-          })));
+          const holidays = data.map((h: any) => ({
+            date: h.date || h.Date,
+            name: h.title || h.Title,
+            category: h.category || h.Category,
+          }));
+          setPublicHolidays(holidays);
         }
         setHolidaysLoading(false);
       })
@@ -99,6 +122,8 @@ const LeaveManagement = () => {
   const [stepTwo, setStepTwo] = useState(false);
   const [dayType, setDayType] = useState<'Half Day' | 'Full Day' | ''>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loading, setLoading] = useState(true);
+  
 
   // Data state
   const [history, setHistory] = useState<LeaveEntry[]>([]);
@@ -300,16 +325,14 @@ const LeaveManagement = () => {
           document.head.removeChild(script);
         };
 
-        // Create script tag
-        const script = document.createElement('script');
-        script.src = `${WEB_APP_URL}?sheetId=${sheetId}&callback=${callbackName}`;
-        script.onerror = () => {
-          reject(new Error('JSONP request failed'));
-          delete (window as any)[callbackName];
-          document.head.removeChild(script);
-        };
-        
-        document.head.appendChild(script);
+      // Create script tag
+      const script = document.createElement('script');
+      script.src = `${WEB_APP_URL}?sheetId=${sheetId}&callback=${callbackName}&showAll=true`;
+      script.onerror = () => {
+        reject(new Error('JSONP request failed'));
+        delete (window as any)[callbackName];
+        document.head.removeChild(script);
+      };        document.head.appendChild(script);
       });
       
       if ((data as any)?.error) {
@@ -318,6 +341,23 @@ const LeaveManagement = () => {
       }
 
       const { leaveHistory, leaveBalance } = data as any;
+
+      // Debug: log all the data we received
+      console.log('Received leaveHistory:', leaveHistory);
+      console.log('Total leave entries:', leaveHistory?.length || 0);
+      
+      // Log each entry with its status
+      if (leaveHistory && Array.isArray(leaveHistory)) {
+        leaveHistory.forEach((entry: LeaveEntry, index: number) => {
+          console.log(`Entry ${index}:`, {
+            type: entry.leavetype || entry.leaveType,
+            status: entry.status,
+            fromDate: entry.fromdate || entry.fromDate,
+            toDate: entry.todate || entry.toDate,
+            reason: entry.reason
+          });
+        });
+      }
 
       // Update balance based on new backend format with dynamic used calculation
       const updatedBalance = {
@@ -356,12 +396,14 @@ const LeaveManagement = () => {
   useEffect(() => {
     const initializePage = async () => {
       setBalanceLoading(true);
+      setLoading(true);
       // First check and apply any automatic leave updates (monthly/yearly)
       await checkAndApplyLeaveUpdates();
       // Then sync the balance to ensure accuracy
       await syncBalance();
       // Finally fetch the updated history
       await fetchHistory();
+      setLoading(false);
     };
     initializePage();
   }, []);
@@ -371,20 +413,45 @@ const LeaveManagement = () => {
   : balance[leaveType as keyof typeof balance] || { total: 0, used: 0 };
 
   
-  // Calculate requested days with proper handling for half-day vs full-day
+  // Calculate requested days excluding weekends and holidays
   const calculateRequestedDays = () => {
     if (!fromDate || !toDate) return 0;
     
-    // Calculate base days (inclusive)
-    const baseDays = Math.floor((new Date(toDate).getTime() - new Date(fromDate).getTime()) / (1000 * 60 * 60 * 24)) + 1;
+    const startDate = new Date(fromDate);
+    const endDate = new Date(toDate);
+    let workingDays = 0;
     
-    // For half day, return half of the calculated days
-    if (dayType === 'Half Day') {
-      return baseDays / 2;
+    // Iterate through each day in the range
+    for (let currentDate = new Date(startDate); currentDate <= endDate; currentDate.setDate(currentDate.getDate() + 1)) {
+      const dayOfWeek = currentDate.getDay(); // 0 = Sunday, 6 = Saturday
+      const dateStr = currentDate.toISOString().split('T')[0];
+      
+      // Skip weekends (Saturday = 6, Sunday = 0)
+      if (dayOfWeek === 0 || dayOfWeek === 6) {
+        continue;
+      }
+      
+      // Skip public holidays
+      const isHoliday = publicHolidays.some(holiday => {
+        const holidayDateStr = formatDateForHolidays(holiday.date);
+        return holidayDateStr === dateStr;
+      });
+      
+      if (isHoliday) {
+        continue;
+      }
+      
+      // This is a working day
+      workingDays++;
     }
     
-    // For full day, return the calculated days
-    return baseDays;
+    // For half day, return half of the calculated working days
+    if (dayType === 'Half Day') {
+      return workingDays / 2;
+    }
+    
+    // For full day, return the calculated working days
+    return workingDays;
   };
   
   const requestedDays = calculateRequestedDays();
@@ -495,12 +562,13 @@ const LeaveManagement = () => {
     }
   };
 
+  // Helper function for tile styling (used in original calendar logic)
   const tileClassName = ({ date, view }: { date: Date; view: string }) => {
     if (view !== 'month') return '';
     const dateStr = date.toISOString().split('T')[0];
 
     // Public holidays from backend get a darker green
-    if (publicHolidays.some(h => h.date === dateStr)) return 'bg-green-900 text-white';
+    if (publicHolidays.some(h => h.date === dateStr)) return 'bg-green-200 text-green-800 font-semibold rounded-full';
 
     // Check for approved leaves - show all approved leaves in light green
     for (const entry of history) {
@@ -510,12 +578,13 @@ const LeaveManagement = () => {
       const type = (entry.leavetype || entry.leaveType)?.toLowerCase?.();
       if (!type) continue;
       const leaveDates = [];
-      let d = new Date(entry.fromdate || entry.fromDate || '');
-      const end = new Date(entry.todate || entry.toDate || '');
-      while (d <= end) {
-        leaveDates.push(new Date(d).toISOString().split('T')[0]);
-        d.setDate(d.getDate() + 1);
+      const startDate = new Date(entry.fromdate || entry.fromDate || '');
+      const endDate = new Date(entry.todate || entry.toDate || '');
+      
+      for (let currentDate = new Date(startDate); currentDate <= endDate; currentDate.setDate(currentDate.getDate() + 1)) {
+        leaveDates.push(new Date(currentDate).toISOString().split('T')[0]);
       }
+      
       // If this date is part of an approved leave, show it in light green
       if (leaveDates.includes(dateStr)) {
         return 'bg-green-100 text-green-800';
@@ -523,6 +592,17 @@ const LeaveManagement = () => {
     }
     return '';
   };
+
+  if (loading) {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-white space-y-4">
+      <div className="w-12 h-12 border-4 border-green-500 border-t-transparent rounded-full animate-spin"></div>
+      <p className="text-gray-600 text-sm">Loading Leave Request...</p>
+    </div>
+  );
+}
+
+
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -589,7 +669,7 @@ const LeaveManagement = () => {
                 <CardContent className="p-5">
                   <div className="h-6 w-32 bg-gray-200 rounded animate-pulse mb-3" />
                   <div className="relative w-full h-3 rounded-full bg-gray-200 overflow-hidden mb-3">
-                    <div className="absolute top-0 left-0 h-full bg-gray-300 animate-pulse" style={{ width: '100%' }} />
+                    <div className="absolute top-0 left-0 h-full bg-gray-300 animate-pulse w-full" />
                   </div>
                   <div className="mt-3 flex justify-between text-sm font-medium">
                     <span className="h-4 w-16 bg-gray-200 rounded animate-pulse" />
@@ -601,6 +681,31 @@ const LeaveManagement = () => {
           : Object.entries(balance).map(([key, b]) => {
               const remaining = b.total - b.used;
               const usedPercent = (b.used / b.total) * 100;
+              
+              // Special handling for compensation leave
+              if (key === 'compensation') {
+                return (
+                  <Card key={key} className="bg-white shadow-lg rounded-xl">
+                    <CardContent className="p-5">
+                      <h2 className="text-lg font-semibold text-black mb-3">{b.name}</h2>
+                      <div className="relative w-full h-3 rounded-full bg-gray-200 overflow-hidden">
+                        <div
+                          className="absolute top-0 left-0 h-full transition-all duration-500"
+                          style={{ 
+                            width: '100%',
+                            backgroundColor: remaining > 0 ? '#10b981' : '#ffffff'
+                          }}
+                        />
+                      </div>
+                      <div className="mt-3 flex justify-center text-sm font-medium">
+                        <span className="text-red-600">Remaining: {remaining}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              }
+              
+              // Default handling for other leave types
               return (
                 <Card key={key} className="bg-white shadow-lg rounded-xl">
                   <CardContent className="p-5">
@@ -608,7 +713,7 @@ const LeaveManagement = () => {
                     <div className="relative w-full h-3 rounded-full bg-gray-200 overflow-hidden">
                       <div
                         className="absolute top-0 left-0 h-full bg-green-500 transition-all duration-500"
-                        style={{ width: `${usedPercent}%` }}
+                        style={{ width: `${Math.min(usedPercent, 100)}%` }}
                       />
                     </div>
                     <div className="mt-3 flex justify-between text-sm font-medium">
@@ -698,9 +803,6 @@ const LeaveManagement = () => {
                     className="flex-1"
                   >
                     Full Day
-                    <span className="ml-2 text-xs opacity-75">
-                      ({fromDate && toDate ? Math.floor((new Date(toDate).getTime() - new Date(fromDate).getTime()) / (1000 * 60 * 60 * 24)) + 1 : 0} days)
-                    </span>
                   </Button>
                   <Button 
                     variant={dayType === 'Half Day' ? 'default' : 'outline'} 
@@ -709,9 +811,6 @@ const LeaveManagement = () => {
                     className="flex-1"
                   >
                     Half Day
-                    <span className="ml-2 text-xs opacity-75">
-                      ({fromDate && toDate ? (Math.floor((new Date(toDate).getTime() - new Date(fromDate).getTime()) / (1000 * 60 * 60 * 24)) + 1) / 2 : 0} days)
-                    </span>
                   </Button>
                 </div>
                 {dayType && (
@@ -743,51 +842,109 @@ const LeaveManagement = () => {
         <Card className="shadow-md">
           <CardHeader><CardTitle>Leave Calendar</CardTitle></CardHeader>
           <CardContent>
-            {balanceLoading ? (
-              <div className="w-full h-[340px] flex flex-col gap-6 items-center justify-center">
-                <div className="w-full h-64 bg-gray-200 rounded-xl animate-pulse" />
-                <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {Array(3).fill(0).map((_, idx) => (
-                    <div key={idx} className="bg-gray-100 border border-gray-300 text-gray-400 p-3 rounded-lg shadow-sm animate-pulse">
-                      <div className="h-4 w-24 bg-gray-200 rounded mb-2" />
-                      <div className="h-3 w-16 bg-gray-200 rounded" />
-                    </div>
-                  ))}
+            <div className="react-calendar-wrapper rounded-xl overflow-hidden relative">
+              {holidaysLoading && (
+                <div className="absolute inset-0 bg-white bg-opacity-70 flex items-center justify-center z-10">
+                  <span className="text-sm text-gray-600 font-medium">Loading...</span>
+                </div>
+              )}
+              <Calendar
+                tileClassName={({ date, view }) => {
+                  if (view !== 'month') return '';
+                  const year = date.getFullYear();
+                  const month = String(date.getMonth() + 1).padStart(2, '0');
+                  const day = String(date.getDate()).padStart(2, '0');
+                  const dateStr = `${year}-${month}-${day}`;
+                  
+                  // Check for holidays using the same logic as Dashboard
+                  const isHoliday = publicHolidays.some((holiday) => {
+                    const formattedHolidayDate = formatDateForHolidays(holiday.date);
+                    return formattedHolidayDate === dateStr;
+                  });
+                  
+                  if (isHoliday) {
+                    return 'bg-green-200 text-green-800 font-semibold rounded-full';
+                  }
+
+                  // Check for approved leaves - show all approved leaves in light green
+                  for (const entry of history) {
+                    // Only show approved leaves on calendar
+                    const status = entry.status?.toLowerCase();
+                    if (status !== 'approved') continue;
+                    const type = (entry.leavetype || entry.leaveType)?.toLowerCase?.();
+                    if (!type) continue;
+                    const leaveDates = [];
+                    const startDate = new Date(entry.fromdate || entry.fromDate || '');
+                    const endDate = new Date(entry.todate || entry.toDate || '');
+                    
+                    for (let currentDate = new Date(startDate); currentDate <= endDate; currentDate.setDate(currentDate.getDate() + 1)) {
+                      leaveDates.push(new Date(currentDate).toISOString().split('T')[0]);
+                    }
+                    
+                    // If this date is part of an approved leave, show it in light green
+                    if (leaveDates.includes(dateStr)) {
+                      return 'bg-green-100 text-green-800';
+                    }
+                  }
+                  return '';
+                }}
+                className="rounded-xl w-full mb-4"
+                onActiveStartDateChange={({ activeStartDate }) => {
+                  if (activeStartDate) {
+                    fetchHolidaysForMonth(activeStartDate.getMonth() + 1, activeStartDate.getFullYear());
+                  }
+                }}
+              />
+            </div>
+            
+            {/* Legend */}
+            <div className="flex items-center justify-center mb-4 gap-6">
+              <div className="flex items-center gap-2 text-sm">
+                <div className="w-4 h-4 bg-green-200 rounded-full border"></div>
+                <span className="text-gray-600">Company Holidays</span>
+              </div>
+              <div className="flex items-center gap-2 text-sm">
+                <div className="w-4 h-4 bg-green-100 rounded-full border"></div>
+                <span className="text-gray-600">Approved Leaves</span>
+              </div>
+            </div>
+            
+            {/* Holidays for current month - Horizontal scrollable boxes */}
+            <div className="mt-4">
+              <h4 className="text-sm font-semibold mb-3 text-gray-700">
+                Holidays for {new Date(currentViewYear, currentViewMonth - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+              </h4>
+              <div className="overflow-x-auto scrollbar-thin scrollbar-thumb-green-400 scrollbar-track-gray-100">
+                <div className="flex gap-3 pb-2 min-w-max">
+                  {publicHolidays
+                    .filter(h => {
+                      const holidayDate = new Date(formatDateForHolidays(h.date));
+                      return holidayDate.getFullYear() === currentViewYear && 
+                             holidayDate.getMonth() === currentViewMonth - 1;
+                    })
+                    .length === 0
+                    ? <div className="text-center text-gray-400 py-4 px-6 bg-gray-50 rounded-lg border border-gray-200 min-w-[200px]">
+                        No Public Holidays this month
+                      </div>
+                    : publicHolidays
+                        .filter(h => {
+                          const holidayDate = new Date(formatDateForHolidays(h.date));
+                          return holidayDate.getFullYear() === currentViewYear && 
+                                 holidayDate.getMonth() === currentViewMonth - 1;
+                        })
+                        .map((holiday, idx) => (
+                          <div key={idx} className="bg-gradient-to-br from-green-100 to-green-200 border-2 border-green-600 text-green-800 p-4 rounded-xl shadow-md flex-shrink-0 min-w-[180px] max-w-[220px] hover:shadow-lg transition-all duration-200">
+                            <div className="flex flex-col">
+                              <p className="font-bold text-sm leading-tight mb-1">{holiday.name}</p>
+                              <p className="text-xs font-medium text-green-700 bg-green-50 px-2 py-1 rounded-full text-center">
+                                {formatDate(holiday.date)}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
                 </div>
               </div>
-            ) : (
-              <>
-                <Calendar
-                  tileClassName={tileClassName}
-                  className="rounded-xl w-full"
-                  onActiveStartDateChange={({ activeStartDate }) => {
-                    if (activeStartDate) {
-                      fetchHolidaysForMonth(activeStartDate.getMonth() + 1, activeStartDate.getFullYear());
-                    }
-                  }}
-                />
-                <div className="mt-6">
-                  <h4 className="text-md font-semibold mb-3 text-black">Public Holidays</h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {holidaysLoading
-                      ? Array(3).fill(0).map((_, idx) => (
-                          <div key={idx} className="bg-green-50 border border-green-200 text-green-300 p-3 rounded-lg shadow-sm animate-pulse">
-                            <div className="h-4 w-24 bg-green-100 rounded mb-2" />
-                            <div className="h-3 w-16 bg-green-100 rounded" />
-                          </div>
-                        ))
-                      : publicHolidays.length === 0
-                        ? <div className="col-span-3 text-center text-gray-400 py-6">No Public Holidays for the month.</div>
-                        : publicHolidays.map((holiday, idx) => (
-                            <div key={idx} className="bg-green-100 border border-green-600 text-green-800 p-3 rounded-lg shadow-sm">
-                              <p className="font-semibold">{holiday.name}</p>
-                              <p className="text-sm">{new Date(holiday.date).toLocaleDateString()}</p>
-                            </div>
-                          ))}
-                  </div>
-                </div>
-              </>
-            )}
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -795,10 +952,23 @@ const LeaveManagement = () => {
       {/* History */}
       <div className="max-w-7xl mx-auto px-4 py-6">
         <Card>
-          <CardHeader><CardTitle>Leave History</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle>All Leave History</CardTitle>
+            {/* Debug info */}
+            <div className="text-sm text-gray-500">
+              Total Records: {history.length}
+              {history.length > 0 && (
+                <span className="ml-4">
+                  Approved: {history.filter(h => h.status?.toLowerCase() === 'approved').length} | 
+                  Pending: {history.filter(h => !h.status || h.status?.toLowerCase() === 'pending').length} | 
+                  Rejected: {history.filter(h => h.status?.toLowerCase() === 'rejected').length}
+                </span>
+              )}
+            </div>
+          </CardHeader>
           <CardContent className="overflow-x-auto">
             <div className="relative">
-              <div className="overflow-auto" style={{ maxHeight: '350px' }}>
+              <div className="overflow-auto max-h-[350px]">
                 <table className="min-w-full table-auto text-sm text-left">
                   <thead className="sticky top-0 z-10 bg-slate-100 text-gray-700">
                     <tr>
@@ -821,23 +991,30 @@ const LeaveManagement = () => {
                           </tr>
                         ))
                       : history.length > 0
-                        ? history.slice(0, 7).map((leave, index) => (
-                            <tr key={index} className="border-b">
-                              <td className="p-3 capitalize">{leave.leavetype || leave.leaveType}</td>
-                              <td className="p-3">{formatDate(leave.fromdate || leave.fromDate)}</td>
-                              <td className="p-3">{formatDate(leave.todate || leave.toDate)}</td>
-                              <td className="p-3">{leave.reason}</td>
-                              <td className="p-3">
-                                <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                                  (leave.status === 'Approved') ? 'bg-green-100 text-green-700' :
-                                  (leave.status === 'Rejected') ? 'bg-red-100 text-red-600' :
-                                  'bg-yellow-100 text-yellow-800'
-                                }`}>
-                                  {leave.status || 'Pending'}
-                                </span>
-                              </td>
-                            </tr>
-                          ))
+                        ? history.map((leave, index) => {
+                            // Debug: log each leave entry to see what data we have
+                            console.log('Leave entry:', leave);
+                            const status = leave.status || 'Pending';
+                            console.log('Status for leave:', status);
+                            
+                            return (
+                              <tr key={index} className="border-b">
+                                <td className="p-3 capitalize">{leave.leavetype || leave.leaveType}</td>
+                                <td className="p-3">{formatDate(leave.fromdate || leave.fromDate)}</td>
+                                <td className="p-3">{formatDate(leave.todate || leave.toDate)}</td>
+                                <td className="p-3">{leave.reason}</td>
+                                <td className="p-3">
+                                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                                    (status?.toLowerCase() === 'approved') ? 'bg-green-100 text-green-700' :
+                                    (status?.toLowerCase() === 'rejected') ? 'bg-red-100 text-red-600' :
+                                    'bg-yellow-100 text-yellow-800'
+                                  }`}>
+                                    {status}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })
                         : (
                             <tr><td colSpan={5} className="p-4 text-center text-gray-400">No leave history found.</td></tr>
                           )}

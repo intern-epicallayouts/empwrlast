@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { MoreVertical, ChevronDown, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import RequireLogin from '@/components/ui/RequireLogin';
 
 function renderDropdown(label, open, setOpen, items, selected, setSelected) {
   return (
@@ -37,7 +38,11 @@ function renderDropdown(label, open, setOpen, items, selected, setSelected) {
 }
 
 const AdminProjects = () => {
-  // State declarations (unique, no duplicates)
+  // Refs for dropdown close handling
+  const teamDropdownRef = useRef<HTMLDivElement>(null);
+  const projectDropdownRef = useRef<HTMLDivElement>(null);
+  const clientDropdownRef = useRef<HTMLDivElement>(null);
+  
   // State declarations (all at the top, before any logic)
   const [searchClientText, setSearchClientText] = useState('');
   const [searchTeam, setSearchTeam] = useState('');
@@ -62,8 +67,34 @@ const AdminProjects = () => {
   // Timesheet state for selected employee
   const [employeeTimesheet, setEmployeeTimesheet] = useState<any>(null);
   const [loadingTimesheet, setLoadingTimesheet] = useState(false);
+
+  // Dropdown close on outside click
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      
+      // Close team dropdown if clicked outside
+      if (teamDropdownRef.current && !teamDropdownRef.current.contains(target)) {
+        setTeamDropdownOpen(false);
+      }
+      
+      // Close project dropdown if clicked outside
+      if (projectDropdownRef.current && !projectDropdownRef.current.contains(target)) {
+        setProjectDropdownOpen(false);
+      }
+      
+      // Close client dropdown if clicked outside
+      if (clientDropdownRef.current && !clientDropdownRef.current.contains(target)) {
+        setClientDropdownOpen(false);
+      }
+    };
+    
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   // Fetch timesheet when employee changes
-  React.useEffect(() => {
+  useEffect(() => {
     if (!searchTeam) {
       setEmployeeTimesheet(null);
       return;
@@ -93,6 +124,36 @@ const AdminProjects = () => {
         setLoadingTimesheet(false);
       });
   }, [searchTeam, employees]);
+
+  // Fetch employee details from Apps Script (same as AdminTimesheet)
+  useEffect(() => {
+    setTeamOptionsLoading(true);
+    fetch('https://script.google.com/macros/s/AKfycbxeKUf-9LFaMvH8tBa9jGuTMz5_h1Uk9N85cjtdNeyl1xLn16bDZqBZZPHonj-6Ba94_w/exec?type=employeeList')
+      .then((res) => res.json())
+      .then((data) => {
+        setEmployees(Array.isArray(data) ? data : []);
+        setTeamOptionsLoading(false);
+      })
+      .catch(() => {
+        setEmployees([]);
+        setTeamOptionsLoading(false);
+      });
+  }, []);
+
+  // When team changes, fetch projects for that team
+  useEffect(() => {
+    if (searchTeam) {
+      fetchProjects(searchTeam);
+    } else {
+      fetchProjects(undefined);
+    }
+  }, [searchTeam]);
+
+  // Early return after all hooks are declared
+  if (!localStorage.getItem('userEmail')) {
+    return <RequireLogin />;
+  }
+  
   // Add new client to dropdown
   const handleAddNewClient = () => {
     if (newClientInput.trim() && !clients.includes(newClientInput.trim())) {
@@ -151,38 +212,15 @@ const AdminProjects = () => {
       }
       const res = await fetch(url);
       const data = await res.json();
-      setProjects(data);
-      setProjectOptions(data.map(function(proj) { return proj.name; }));
+      // Reverse the order to show latest projects first
+      const reversedData = Array.isArray(data) ? data.reverse() : [];
+      setProjects(reversedData);
+      setProjectOptions(reversedData.map(function(proj) { return proj.name; }));
     } catch (err) {
       // handle error
     }
     setLoading(false);
   }
-
-
-  // Fetch employee details from Apps Script (same as AdminTimesheet)
-  React.useEffect(() => {
-    setTeamOptionsLoading(true);
-    fetch('https://script.google.com/macros/s/AKfycbxeKUf-9LFaMvH8tBa9jGuTMz5_h1Uk9N85cjtdNeyl1xLn16bDZqBZZPHonj-6Ba94_w/exec?type=employeeList')
-      .then((res) => res.json())
-      .then((data) => {
-        setEmployees(Array.isArray(data) ? data : []);
-        setTeamOptionsLoading(false);
-      })
-      .catch(() => {
-        setEmployees([]);
-        setTeamOptionsLoading(false);
-      });
-  }, []);
-
-  // When team changes, fetch projects for that team
-  React.useEffect(() => {
-    if (searchTeam) {
-      fetchProjects(searchTeam);
-    } else {
-      fetchProjects(undefined);
-    }
-  }, [searchTeam]);
 
   // Create new project
   const handleCreateProject = async () => {
@@ -239,9 +277,10 @@ const AdminProjects = () => {
     setOpen: React.Dispatch<React.SetStateAction<boolean>>,
     items: string[],
     selected: string,
-    setSelected: React.Dispatch<React.SetStateAction<string>>
+    setSelected: React.Dispatch<React.SetStateAction<string>>,
+    dropdownRef?: React.RefObject<HTMLDivElement>
   ) => (
-    <div className="relative">
+    <div className="relative" ref={dropdownRef}>
       <button
         onClick={() => setOpen(!open)}
         className="text-sm border rounded px-3 py-1.5 bg-white min-w-[140px] flex justify-between items-center"
@@ -293,7 +332,7 @@ const AdminProjects = () => {
           {teamOptionsLoading ? (
             <div className="text-sm px-3 py-1.5 text-gray-400">Loading employees...</div>
           ) : (
-            <div className="relative">
+            <div className="relative" ref={teamDropdownRef}>
               <button
                 onClick={() => setTeamDropdownOpen(!teamDropdownOpen)}
                 className="text-sm border rounded px-3 py-1.5 bg-white min-w-[180px] flex justify-between items-center"
@@ -325,7 +364,7 @@ const AdminProjects = () => {
               )}
             </div>
           )}
-          {renderDropdown('Status', projectDropdownOpen, setProjectDropdownOpen, ['Active', 'Completed'], searchProject, setSearchProject)}
+          {renderDropdown('Status', projectDropdownOpen, setProjectDropdownOpen, ['Active', 'Completed'], searchProject, setSearchProject, projectDropdownRef)}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <input
@@ -347,7 +386,7 @@ const AdminProjects = () => {
         {loadingTimesheet ? (
           <div className="col-span-full text-center py-6 text-blue-500 flex flex-col items-center">
             <svg className="animate-spin h-6 w-6 mb-2 text-blue-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/></svg>
-            Fetching employee timesheet...
+            Fetching employee projects...
           </div>
         ) : loading ? (
           <div className="col-span-full text-center py-6 text-gray-500">Loading...</div>
@@ -427,7 +466,7 @@ const AdminProjects = () => {
               />
 
               {/* Custom searchable client dropdown */}
-              <div className="relative">
+              <div className="relative" ref={clientDropdownRef}>
                 <button
                   type="button"
                   onClick={() => setClientDropdownOpen(!clientDropdownOpen)}
