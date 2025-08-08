@@ -4,6 +4,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Trash2, Plus, Home, Bell, User, UserCircle, Loader2 } from 'lucide-react';
+import NotAuthorized from './NotAuthorized';
+import RequireLogin from '@/components/ui/RequireLogin';
+
 
 type NewsItem = {
   id?: string;
@@ -17,6 +20,15 @@ type NewsItem = {
 const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycby6Qq-_O6XmVnKdnRB7VRwtmZZ0lMl1RyoPSqJ2eSIyDRxb4aSSaq2XCAfIfq5Dz6HRwA/exec';
 
 const ManageNews = () => {
+  const userEmail = localStorage.getItem('userEmail');
+  
+  if (!userEmail) {
+    return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
+  }
   const navigate = useNavigate();
   const [newsList, setNewsList] = useState<NewsItem[]>([]);
   const [newNews, setNewNews] = useState<NewsItem>({
@@ -184,12 +196,61 @@ const ManageNews = () => {
     }
   };
 
-  if (isLoading) {
+ 
+
+   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center space-y-4">
-          <Loader2 className="w-12 h-12 text-green-600 animate-spin mx-auto" />
-          <p className="text-lg font-medium text-gray-700">Loading news...</p>
+      <div className="min-h-screen bg-gray-50 flex flex-col">
+        <header className="bg-white shadow-sm border-b border-gray-200 px-6 py-4 flex justify-between items-center">
+          <div className="flex items-center gap-3">
+            <img src="/logos.png" alt="Logo" className="h-10 w-auto object-contain" />
+            <div>
+              <p className="text-lg font-bold text-green-700 leading-none">EPICAL LAYOUTS PVT LTD</p>
+              <p className="text-base font-semibold text-gray-600">Manage News</p>
+            </div>
+          </div>
+          <div className="flex items-center space-x-6">
+            <span className="text-lg font-bold text-green-700">EMPWR</span>
+            <button
+              onClick={() => navigate('/notifications')}
+              className="relative text-green-800 hover:text-green-900"
+            >
+              <Bell className="h-5 w-5" />
+            </button>
+            <div className="relative" ref={profileRef}>
+              <button
+                onClick={() => setIsProfileOpen(prev => !prev)}
+                className="w-10 h-10 flex items-center justify-center hover:bg-green-100 rounded-full"
+              >
+                <User className="w-5 h-5 text-green-700" />
+              </button>
+              {isProfileOpen && (
+                <div className="absolute right-0 mt-2 w-44 bg-white shadow-lg rounded-lg z-50">
+                  <button
+                    onClick={() => {
+                      navigate('/admin/profile');
+                      setIsProfileOpen(false);
+                    }}
+                    className="w-full px-4 py-2 text-left text-gray-800 hover:bg-green-50 flex items-center gap-2"
+                  >
+                    <UserCircle className="w-4 h-4 text-green-600" />
+                    View Profile
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              onClick={() => navigate('/admin')}
+              className="w-10 h-10 flex items-center justify-center text-green-700 hover:bg-green-100 rounded-full"
+              aria-label="Dashboard"
+            >
+              <Home className="w-5 h-5" />
+            </button>
+          </div>
+        </header>
+        <div className="flex-1 flex flex-col items-center justify-center">
+          <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
+          <span className="text-green-700 font-semibold text-lg">Loading news...</span>
         </div>
       </div>
     );
@@ -205,17 +266,14 @@ const ManageNews = () => {
             <p className="text-base font-semibold text-gray-600">Manage News</p>
           </div>
         </div>
-
         <div className="flex items-center space-x-6">
           <span className="text-lg font-bold text-green-700">EMPWR</span>
-
           <button
             onClick={() => navigate('/notifications')}
             className="relative text-green-800 hover:text-green-900"
           >
             <Bell className="h-5 w-5" />
           </button>
-
           <div className="relative" ref={profileRef}>
             <button
               onClick={() => setIsProfileOpen(prev => !prev)}
@@ -223,7 +281,6 @@ const ManageNews = () => {
             >
               <User className="w-5 h-5 text-green-700" />
             </button>
-
             {isProfileOpen && (
               <div className="absolute right-0 mt-2 w-44 bg-white shadow-lg rounded-lg z-50">
                 <button
@@ -239,7 +296,6 @@ const ManageNews = () => {
               </div>
             )}
           </div>
-
           <button
             onClick={() => navigate('/admin')}
             className="w-10 h-10 flex items-center justify-center text-green-700 hover:bg-green-100 rounded-full"
@@ -249,7 +305,6 @@ const ManageNews = () => {
           </button>
         </div>
       </header>
-
       <section className="bg-white px-6 py-6 rounded-xl shadow-md space-y-6 mx-4 mt-6">
         <h2 className="text-xl font-semibold text-green-700 border-b pb-2">Add New News</h2>
         <div className="grid md:grid-cols-2 gap-6">
@@ -262,25 +317,23 @@ const ManageNews = () => {
               className="rounded-xl mt-1"
             />
           </div>
-
           <div className="col-span-2">
-  <label className="text-sm text-gray-700 font-medium">
-    Upload Image / PDF <span className="text-gray-400">(optional)</span>
-  </label>
-  <input
-    type="file"
-    accept="image/*,application/pdf"
-    onChange={handleFileUpload}
-    className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-  />
-  {newNews.file && newNews.fileType === 'image' && (
-    <img src={newNews.file} alt="Preview" className="mt-3 h-32 rounded-md object-cover" />
-  )}
-  {newNews.file && newNews.fileType === 'pdf' && (
-    <embed src={newNews.file} type="application/pdf" className="mt-3 w-full h-48 rounded-md" />
-  )}
+            <label className="text-sm text-gray-700 font-medium">
+              Upload Image / PDF <span className="text-gray-400">(optional)</span>
+            </label>
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              onChange={handleFileUpload}
+              className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+            />
+            {newNews.file && newNews.fileType === 'image' && (
+              <img src={newNews.file} alt="Preview" className="mt-3 h-32 rounded-md object-cover" />
+            )}
+            {newNews.file && newNews.fileType === 'pdf' && (
+              <embed src={newNews.file} type="application/pdf" className="mt-3 w-full h-48 rounded-md" />
+            )}
           </div>
-
           <div className="col-span-2">
             <label className="text-sm text-gray-700 font-medium">News Content</label>
             <textarea
@@ -292,7 +345,6 @@ const ManageNews = () => {
             ></textarea>
           </div>
         </div>
-
         <div className="text-right">
           <Button 
             onClick={addNewsItem} 
@@ -313,7 +365,6 @@ const ManageNews = () => {
           </Button>
         </div>
       </section>
-
       <section className="space-y-4 px-6 py-6">
         <h2 className="text-xl font-semibold text-green-700 border-b pb-2">Added News</h2>
         {newsList.length === 0 ? (
@@ -350,6 +401,5 @@ const ManageNews = () => {
       </section>
     </div>
   );
-};
-
+}
 export default ManageNews;

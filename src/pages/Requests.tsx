@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ArrowLeft, Download, FileText, Send } from 'lucide-react';
 import {  Bell, Home, User, UserCircle } from 'lucide-react';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 // Direct Google Apps Script URL - UPDATED WITH NEW DEPLOYMENT
 const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzcgXozG8UVlaZLUXe3BMJ_TrPS-VMBtkWftPOoUwJSq3ct1GHPAcfJ5Ly7hkcOfCFDXg/exec';
@@ -152,6 +153,10 @@ interface ApiResponse {
 const Requests = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [documentType, setDocumentType] = useState('Experience Certificate');
@@ -355,7 +360,18 @@ useEffect(() => {
         setReason('');
         setOtherDocName('');
         setTimeout(() => setSubmitted(false), 3000);
-        
+
+        // Increment DOCUMENT count in ADMIN_COUNT
+        fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'increment',
+            sheetId: '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w',
+            type: 'DOCUMENT'
+          })
+        });
+
         // Refresh the request history
         const historyResponse = await callAppsScript('getAllHistory');
         if (historyResponse.data) {

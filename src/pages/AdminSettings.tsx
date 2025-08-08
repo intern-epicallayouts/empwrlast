@@ -2,9 +2,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { ArrowLeft, Bell, Home, User, UserCircle, LogOut, Lock, Settings, HelpCircle, Database } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 
-import UpdateProfile from '@/components/ui/UpdateProfile';
+import  Profile from '@/components/ui/UpdateProfile';
 import CompanyInfo from '@/components/ui/CompanyInfo';
 import WorkingHours from '@/components/ui/WorkingHours';
 import TimesheetSettings from '@/components/ui/TimesheetSettings';
@@ -21,8 +22,13 @@ const sections = [
 ];
 
 const AdminSettings = () => {
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [selected, setSelected] = useState(sections[0].key);

@@ -67,6 +67,7 @@ import {
   SelectItem,
 } from '@/components/ui/select';
 import { useNavigate } from 'react-router-dom';
+import NotAuthorized from './NotAuthorized';
 
 type EmployeeData = {
   firstName: string;
@@ -131,6 +132,10 @@ type FormType = 'add' | 'update';
 const ManageEmployees = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [formType, setFormType] = useState<FormType>('add');
@@ -564,7 +569,7 @@ const ManageEmployees = () => {
               </div>
             )}
 
-            // <Button
+             <Button
    onClick={handleSubmit}
    disabled={!isFormValid || formSubmitting}
   className={`rounded-full px-8 py-2 shadow-md transition order-1 md:order-2 ${

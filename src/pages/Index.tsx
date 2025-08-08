@@ -12,6 +12,7 @@ import {
   signInWithPopup,
 } from 'firebase/auth';
 import { useAuth } from '@/context/AuthContext';
+import NotAuthorized from './NotAuthorized';
 
 const url = 'https://script.google.com/macros/s/AKfycbwMtbaiE6ETKlIt9AobORBLiysqKnXxCwt8wcnOosq0OTdzNYiV1kFB85OvU9EjLbfXuQ/exec';
 

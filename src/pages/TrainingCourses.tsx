@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useNavigate } from 'react-router-dom';
 import { Home, Bell, User, UserCircle } from 'lucide-react';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 type Course = {
   name: string;
@@ -16,6 +17,10 @@ type Course = {
 const TrainingCourses = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
   }
   const [search, setSearch] = useState('');
   const [notYetCourses, setNotYetCourses] = useState<Course[]>([]);

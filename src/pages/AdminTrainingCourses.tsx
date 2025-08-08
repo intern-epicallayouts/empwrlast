@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ArrowLeft, Plus, Bell, Home, User, UserCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 
 type Course = {
@@ -20,8 +21,13 @@ type Enrollment = {
 };
 
 const AdminTrainingCourses = () => {
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');

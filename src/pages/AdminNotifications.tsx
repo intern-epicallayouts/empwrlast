@@ -1,8 +1,27 @@
+/* eslint-disable react-hooks/rules-of-hooks */
+function jsonpRequest(url: string) {
+  return new Promise((resolve, reject) => {
+    const cbName = `cb_${Date.now()}`;
+    (window as any)[cbName] = (data: any) => {
+      delete (window as any)[cbName];
+      document.body.removeChild(script);
+      resolve(data);
+    };
+
+    const script = document.createElement("script");
+    script.src = `${url}&callback=${cbName}`;
+    script.onerror = reject;
+    document.body.appendChild(script);
+  });
+}
+
+
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mail, User, Home, UserCircle, X } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import clsx from 'clsx';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 
 const tabs = [
@@ -11,51 +30,50 @@ const tabs = [
   { id: 'read', label: 'Read' },
 ];
 
-type Notification = {
-  id: number;
-  title: string;
-  message: string;
-  time: string;
-  read: boolean;
-};
-
-const initialData: Notification[] = [
-  {
-    id: 1,
-    title: 'System Maintenance',
-    message: 'Scheduled maintenance will occur on August 10th from 1 AM to 4 AM.',
-    time: '11:00 AM, August 1, 2025',
-    read: false,
-  },
-  {
-    id: 2,
-    title: 'New Employee Registered',
-    message: 'John Doe has been added to the employee database.',
-    time: '2:30 PM, July 31, 2025',
-    read: true,
-  },
-  {
-    id: 3,
-    title: 'Policy Update',
-    message: 'HR policy has been updated. Please review the latest changes.',
-    time: '9:15 AM, July 30, 2025',
-    read: false,
-  },
-];
+interface Notification {
+  REQUEST_ID: string;
+  REQUEST_TYPE: string;
+  EMP_ID: string;
+  EMP_NAME: string;
+  DATE: string;
+  ACTION: string; // 'seen' or 'unseen'
+}
 
 const isAuthenticated = () => !!localStorage.getItem('userEmail');
 
 const AdminNotifications = () => {
-  if (!isAuthenticated()) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
   }
-  
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
+  }
+
   const navigate = useNavigate();
   const [tab, setTab] = useState('all');
-  const [notifications, setNotifications] = useState<Notification[]>(initialData);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [selectedMessage, setSelectedMessage] = useState<Notification | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef(null);
+
+  useEffect(() => {
+  const fetchNotifications = async () => {
+    try {
+      const data: any = await jsonpRequest(
+        "https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec?actionType=fetch&role=admin"
+      );
+      const allNotifs: Notification[] = [...data.seen, ...data.unseen];
+      setNotifications(allNotifs);
+    } catch (err) {
+      console.error("Failed to fetch notifications:", err);
+    }
+  };
+
+  fetchNotifications();
+}, []);
+
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -63,21 +81,33 @@ const AdminNotifications = () => {
         setIsProfileOpen(false);
       }
     }
+
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleOpenMessage = (msg: Notification) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === msg.id ? { ...n, read: true } : n))
-    );
+  const handleOpenMessage = async (msg: Notification) => {
+    console.log(msg.REQUEST_ID);
+    if (msg.ACTION !== "seen") {
+  await jsonpRequest(
+    `https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec=${encodeURIComponent(msg.REQUEST_ID)}`
+  );
+
+  setNotifications((prev) =>
+    prev.map((n) =>
+      n.REQUEST_ID === msg.REQUEST_ID ? { ...n, ACTION: "seen" } : n
+    )
+  );
+}
+
+
     setSelectedMessage(msg);
   };
 
   const filteredNotifications = notifications.filter((n) => {
     if (tab === 'all') return true;
-    if (tab === 'read') return n.read;
-    return !n.read;
+    if (tab === 'read') return n.ACTION === 'seen';
+    return n.ACTION !== 'seen';
   });
 
   return (
@@ -152,21 +182,25 @@ const AdminNotifications = () => {
                 <Mail className="text-blue-600 w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-gray-900">{selectedMessage.title}</h3>
-                <p className="text-sm text-gray-500">{selectedMessage.time}</p>
+                <h3 className="text-lg font-semibold text-gray-900">{selectedMessage.REQUEST_TYPE}</h3>
+                <p className="text-sm text-gray-500">
+                  {new Date(selectedMessage.DATE).toLocaleString()}
+                </p>
               </div>
             </div>
-            <p className="text-gray-800 leading-relaxed">{selectedMessage.message}</p>
+            <p className="text-gray-800 leading-relaxed">
+              {selectedMessage.EMP_NAME} asked for {selectedMessage.REQUEST_TYPE}
+            </p>
           </Card>
         ) : (
           <div className="space-y-4">
             {filteredNotifications.map((n) => (
               <Card
-                key={n.id}
+                key={n.REQUEST_ID}
                 onClick={() => handleOpenMessage(n)}
                 className={clsx(
                   'cursor-pointer transition-shadow shadow-sm hover:shadow-md',
-                  n.read ? 'bg-white' : 'bg-green-50'
+                  n.ACTION === 'seen' ? 'bg-white' : 'bg-green-50'
                 )}
               >
                 <CardContent className="flex gap-4 p-5">
@@ -174,9 +208,13 @@ const AdminNotifications = () => {
                     <Mail className="text-blue-600 w-5 h-5" />
                   </div>
                   <div className="flex-1">
-                    <p className="font-semibold text-gray-800">{n.title}</p>
-                    <p className="text-sm text-gray-700 mt-1 truncate">{n.message}</p>
-                    <p className="text-xs text-gray-500 mt-1">{n.time}</p>
+                    <p className="font-semibold text-gray-800">{n.REQUEST_TYPE}</p>
+                    <p className="text-sm text-gray-700 mt-1 truncate">
+                      {n.EMP_NAME} asked for {n.REQUEST_TYPE}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {new Date(n.DATE).toLocaleString()}
+                    </p>
                   </div>
                 </CardContent>
               </Card>

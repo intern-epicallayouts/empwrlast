@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MoreVertical, ChevronDown, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 
 function renderDropdown(label, open, setOpen, items, selected, setSelected) {
@@ -150,8 +151,13 @@ const AdminProjects = () => {
   }, [searchTeam]);
 
   // Early return after all hooks are declared
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   
   // Add new client to dropdown

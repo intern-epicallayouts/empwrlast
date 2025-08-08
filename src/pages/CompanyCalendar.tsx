@@ -11,7 +11,7 @@ import {
 import { Home, Bell, User, UserCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import RequireLogin from '@/components/ui/RequireLogin';
-
+import NotAuthorized from './NotAuthorized';
 interface Event {
   Title: string;
   Date: string;
@@ -25,6 +25,10 @@ const BACKEND_URL =
 const CompanyCalendar: React.FC = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const today = new Date();

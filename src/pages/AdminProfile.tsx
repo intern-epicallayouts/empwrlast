@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Home, Upload } from 'lucide-react';
 import NotificationBell from '@/components/ui/NotificationBell';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 
 const BASE_PATH = 'https://script.google.com/macros/s/AKfycbz0b9c2rTYUGRSyVbbsXVcnenIFOIbsuQY2JrvP_Ar65QW1fIJcv61Y39aXA-VOing0dg/exec';
@@ -42,8 +43,13 @@ const Field = ({ label, value }: { label: string; value: string | number }) => (
 );
 
 const AdminProfile = () => {
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [adminProfile, setAdminProfile] = useState<AdminProfileData | null>(null);

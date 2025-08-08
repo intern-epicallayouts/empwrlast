@@ -7,12 +7,17 @@ import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { Home, Bell, User, UserCircle } from 'lucide-react';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 ChartJS.register(ArcElement, Tooltip, Legend);
 
 const PerformanceReview = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [selected, setSelected] = useState<string | null>(null);

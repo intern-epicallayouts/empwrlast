@@ -1,4 +1,4 @@
-import React, { useState, useRef,useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   User,
@@ -22,6 +22,7 @@ import { UserCircle } from 'lucide-react';
 import { Bell } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 ChartJS.register(ArcElement, Tooltip, Legend);
 
@@ -33,9 +34,6 @@ type SidebarItem = {
 };
 
 const Dashboard = () => {
-  if (!localStorage.getItem('userEmail')) {
-    return <RequireLogin />;
-  }
   // State for monthly hours
   const [monthHours, setMonthHours] = useState<number | null>(null);
   const [monthTarget, setMonthTarget] = useState(192); // Default: 48*4
@@ -58,6 +56,250 @@ const Dashboard = () => {
   // Apps Script URLs for leave and document requests
   const LEAVE_APP_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwiM7SKXbTc0EYAqDqUjRrwzJq8c2_8gYVd_tOi85TV1TRlqSxYI7x91YG4gHt65d5HWw/exec';
   const DOC_APP_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzcgXozG8UVlaZLUXe3BMJ_TrPS-VMBtkWftPOoUwJSq3ct1GHPAcfJ5Ly7hkcOfCFDXg/exec';
+
+  const navigate = useNavigate();
+  const userName = localStorage.getItem('userName') || 'Employee';
+  const empId = localStorage.getItem('userId') || 'EMP001';
+  const userEmail = localStorage.getItem('userEmail') || 'employee@gmail.com';
+  const userDesignation = localStorage.getItem('userDesignation') || 'Software Engineer';
+  const userDepartment = localStorage.getItem('userDepartment') || 'Technology';
+  const userJoinedOn = localStorage.getItem('userJoinedOn') || '01-Jan-2024';
+
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
+  const [newsData, setNewsData] = useState<NewsItem[]>([]);
+  const [hoveredCardIndex, setHoveredCardIndex] = useState<number | null>(null);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [showPopup, setShowPopup] = useState(false);
+  const [selectedNews, setSelectedNews] = useState<NewsItem | null>(null);
+  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const [completedCoursesCount, setCompletedCoursesCount] = useState<number | null>(null);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const TRAINING_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwAlAIg39DiQgbYnlivOr9zIowb_2Y3iW9o1kDFBItgMYPxqewxeLX1b7hbrXs61MeWAA/exec';
+  const [showTimeTracker, setShowTimeTracker] = useState(false);
+  const [upcomingHolidays, setUpcomingHolidays] = useState([]);
+  const [holidayDates, setHolidayDates] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const holidayCache = useMemo(() => ({}), []);
+  const HOLIDAYS_URL = 'https://script.google.com/macros/s/AKfycbzjcXK9olWAHt1y9LCR4h63q9TzRttOHStTCq9wVAbwRSJWyfRpib1Wa-gnayKaMZIG/exec';
+  const scriptUrl = 'https://script.google.com/macros/s/AKfycbz0b9c2rTYUGRSyVbbsXVcnenIFOIbsuQY2JrvP_Ar65QW1fIJcv61Y39aXA-VOing0dg/exec';
+  const [profileImage, setProfileImage] = useState<string | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+
+  // Leave balance state - same as LeaveManagement
+  const initialBalance = {
+    sick: { name: 'Sick Leave', total: 0, used: 0 },
+    casual: { name: 'Casual Leave', total: 0, used: 0 },
+    annual: { name: 'Earned Leave', total: 0, used: 0 },
+    compensation: { name: 'Compensation Leave', total: 0, used: 0 },
+  };
+  const [balance, setBalance] = useState(initialBalance);
+  const [balanceLoading, setBalanceLoading] = useState(true);
+
+  // Leave management URL - same as LeaveManagement
+  const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwiM7SKXbTc0EYAqDqUjRrwzJq8c2_8gYVd_tOi85TV1TRlqSxYI7x91YG4gHt65d5HWw/exec';
+
+  // Function to sync leave balance - same as LeaveManagement
+  const syncBalance = useCallback(async () => {
+    const sheetId = localStorage.getItem('spreadsheetId') || '';
+    console.log('Attempting to sync balance with sheetId:', sheetId);
+    
+    if (!sheetId) {
+      console.error('No sheet ID found');
+      setBalanceLoading(false);
+      return;
+    }
+
+    try {
+      const callbackName = 'balance_callback_' + Math.round(100000 * Math.random());
+      
+      const syncData = await new Promise((resolve, reject) => {
+        const url = `${WEB_APP_URL}?sheetId=${sheetId}&action=syncBalance&callback=${callbackName}`;
+        console.log('Making request to:', url);
+
+        (window as any)[callbackName] = (data: any) => {
+          delete (window as any)[callbackName];
+          
+          if (data.success) {
+            console.log('Balance synced successfully:', data);
+            resolve(data);
+          } else if (data.leaveBalance) {
+            console.log('Balance sync had issues but continuing:', data);
+            // Still resolve with data if we have leaveBalance, even if sync failed
+            if (data.leaveBalance) {
+              console.log('Using available balance data despite sync issues');
+              resolve(data);
+            } else {
+              console.error('Balance sync failed:', data);
+              reject(new Error(data.message || 'Balance sync failed'));
+            }
+          } else {
+            console.error('Balance sync failed:', data);
+            reject(new Error(data.message || 'Balance sync failed'));
+          }
+        };
+
+        const script = document.createElement('script');
+        script.src = url;
+        script.onerror = () => {
+          delete (window as any)[callbackName];
+          reject(new Error('Network error'));
+        };
+        document.head.appendChild(script);
+        
+        // Cleanup script after 30 seconds
+        setTimeout(() => {
+          if (document.head.contains(script)) {
+            document.head.removeChild(script);
+          }
+        }, 30000);
+      });
+
+      // Update the balance state with synced data
+      if (syncData && (syncData as any).leaveBalance) {
+        const syncedBalance = (syncData as any).leaveBalance;
+        
+        // Debug: log all available columns
+        console.log('All available balance columns:', Object.keys(syncedBalance));
+        console.log('Full synced balance data:', syncedBalance);
+        
+        // Map the synced balance data to our state structure
+        // Handle multiple possible column naming patterns
+        const getUsedValue = (leaveType: string) => {
+          // Try different possible column names for "used" values
+          const possibleUsedColumns = [
+            `${leaveType} Used`,           // Standard format: "Casual Used"
+            `${leaveType.toUpperCase()}T`, // T format: "CASUALT" 
+            `${leaveType.charAt(0).toUpperCase()}${leaveType.slice(1).toLowerCase()}T`, // Mixed case T: "CasualT"
+            `${leaveType.charAt(0).toUpperCase()}T`, // Short T: "CT"
+            `${leaveType.charAt(0).toUpperCase()}${leaveType.slice(1, 2).toLowerCase()}T`, // Medium T: "CaT"
+            // Handle the specific cases we see in logs
+            leaveType === 'Casual' ? 'CsT' : null,
+            leaveType === 'Sick' ? 'ST' : null, 
+            leaveType === 'Earned' ? 'ET' : null,
+            leaveType === 'Compensation' ? 'CT' : null,
+          ].filter(Boolean);
+
+          for (const columnName of possibleUsedColumns) {
+            if (syncedBalance[columnName] !== undefined) {
+              console.log(`Found used value for ${leaveType}: ${syncedBalance[columnName]} in column "${columnName}"`);
+              return syncedBalance[columnName] || 0;
+            }
+          }
+          
+          console.log(`No used column found for ${leaveType}, defaulting to 0`);
+          return 0;
+        };
+
+        const updatedBalance = {
+          sick: { 
+            name: 'Sick Leave', 
+            total: syncedBalance["Sick"] || 0, 
+            used: getUsedValue("Sick")
+          },
+          casual: { 
+            name: 'Casual Leave', 
+            total: syncedBalance["Casual"] || 0, 
+            used: getUsedValue("Casual")
+          },
+          annual: { 
+            name: 'Earned Leave', 
+            total: syncedBalance["Earned"] || 0, 
+            used: getUsedValue("Earned")
+          },
+          compensation: { 
+            name: 'Compensation Leave', 
+            total: syncedBalance["Compensation"] || 0, 
+            used: getUsedValue("Compensation")
+          },
+        };
+
+        console.log('Updating balance state with synced data:', updatedBalance);
+        setBalance(updatedBalance);
+      }
+
+    } catch (error) {
+      console.error('Error syncing balance:', error);
+    } finally {
+      setBalanceLoading(false);
+    }
+  }, [WEB_APP_URL]);
+
+  // Fetch leave balance on component mount
+  useEffect(() => {
+    syncBalance();
+  }, [syncBalance]);
+
+  // Format date function - same as LeaveManagement
+  const formatDateForHolidays = useCallback((dateStr: string) => {
+    if (!dateStr) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+    
+    if (dateStr.includes('T')) {
+      const date = new Date(dateStr);
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+    
+    const date = new Date(dateStr);
+    if (!isNaN(date.getTime())) {
+      return date.toISOString().split('T')[0];
+    }
+    return dateStr;
+  }, []);
+
+  const fetchHolidaysForMonth = useCallback(async (month, year) => {
+    const cacheKey = `${year}-${String(month).padStart(2, '0')}`;
+    if (holidayCache[cacheKey]) {
+      setUpcomingHolidays(holidayCache[cacheKey].upcomingHolidays);
+      setHolidayDates(holidayCache[cacheKey].holidayDates);
+      return;
+    }
+    setLoading(true);
+    try {
+      const response = await fetch(`${HOLIDAYS_URL}?action=getHolidays`);
+      const data = await response.json();
+      console.log('Raw holiday data from backend:', data);
+      
+      if (Array.isArray(data)) {
+        const holidays = data.map((h: {date?: string, Date?: string, title?: string, Title?: string, category?: string, Category?: string}) => ({
+          date: h.date || h.Date,
+          name: h.title || h.Title,
+          category: h.category || h.Category,
+        }));
+        
+        console.log('Processed holidays:', holidays);
+        
+        // Filter holidays for the requested month and year
+        const filteredHolidays = holidays.filter(h => {
+          const holidayDate = new Date(formatDateForHolidays(h.date));
+          console.log(`Holiday: ${h.name}, Date: ${h.date}, Formatted: ${formatDateForHolidays(h.date)}, Month: ${holidayDate.getMonth() + 1}, Year: ${holidayDate.getFullYear()}`);
+          return holidayDate.getFullYear() === year && holidayDate.getMonth() + 1 === month;
+        });
+        
+        console.log(`Filtered holidays for ${month}/${year}:`, filteredHolidays);
+        
+        setUpcomingHolidays(filteredHolidays);
+        setHolidayDates(filteredHolidays.map(h => formatDateForHolidays(h.date)));
+        holidayCache[cacheKey] = {
+          upcomingHolidays: filteredHolidays,
+          holidayDates: filteredHolidays.map(h => formatDateForHolidays(h.date)),
+        };
+      }
+    } catch (error) {
+      console.error("Failed to fetch holidays", error);
+    } finally {
+      setLoading(false);
+    }
+  }, [formatDateForHolidays, setUpcomingHolidays, setHolidayDates, setLoading, HOLIDAYS_URL, holidayCache]);
+
+  // Fetch current month on mount
+  useEffect(() => {
+    const today = new Date();
+    fetchHolidaysForMonth(today.getMonth() + 1, today.getFullYear());
+  }, [fetchHolidaysForMonth]);
 
   // Fetch pending leave requests
   useEffect(() => {
@@ -97,7 +339,7 @@ const Dashboard = () => {
       }
     };
     fetchPendingLeave();
-  }, []);
+  }, [LEAVE_APP_SCRIPT_URL]);
 
   // Fetch pending document requests
   useEffect(() => {
@@ -137,7 +379,7 @@ const Dashboard = () => {
       }
     };
     fetchPendingDocs();
-  }, []);
+  }, [DOC_APP_SCRIPT_URL]);
 
   // Fetch current month's timesheet and calculate hours
   useEffect(() => {
@@ -205,9 +447,9 @@ const Dashboard = () => {
       }
     }
     fetchMonthHours();
-  }, []);
+  }, [TIMESHEET_URL]);
 
-  // Fetch last week's timesheet and calculate hours
+  // Fetch current week's timesheet and calculate hours (Monday to Friday)
   useEffect(() => {
     async function fetchWeekHours() {
       const userEmail = localStorage.getItem('userEmail');
@@ -236,12 +478,26 @@ const Dashboard = () => {
           return;
         }
         const result = await response.json();
-        // Get availableDates (last 7 days) and logs
-        const dates = Array.isArray(result.availableDates) ? result.availableDates : [];
+        // Get all dates and logs
+        const allDates = Array.isArray(result.allDates) ? result.allDates : [];
         const logs = result.logs || {};
-        // Calculate total hours for last 7 days
+        
+        // Calculate current week dates (Monday to Friday)
+        const now = new Date();
+        const currentDay = now.getDay(); // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
+        const daysFromMonday = currentDay === 0 ? 6 : currentDay - 1; // Convert Sunday to 6, others to 0-5
+        
+        const weekDates = [];
+        for (let i = 0; i < 5; i++) { // Monday to Friday
+          const date = new Date(now);
+          date.setDate(now.getDate() - daysFromMonday + i);
+          const dateStr = date.toISOString().split('T')[0]; // YYYY-MM-DD format
+          weekDates.push(dateStr);
+        }
+        
+        // Calculate total hours for current week (Monday to Friday)
         let totalSeconds = 0;
-        dates.forEach(date => {
+        weekDates.forEach(date => {
           const entries = logs[date] || [];
           entries.forEach(entry => {
             if (entry.end && entry.start) {
@@ -265,92 +521,103 @@ const Dashboard = () => {
       }
     }
     fetchWeekHours();
-  }, []);
-  const navigate = useNavigate();
-  const userName = localStorage.getItem('userName') || 'Employee';
-  const empId = localStorage.getItem('userId') || 'EMP001';
-  const userEmail = localStorage.getItem('userEmail') || 'employee@gmail.com';
-  const userDesignation = localStorage.getItem('userDesignation') || 'Software Engineer';
-  const userDepartment = localStorage.getItem('userDepartment') || 'Technology';
-  const userJoinedOn = localStorage.getItem('userJoinedOn') || '01-Jan-2024';
+  }, [TIMESHEET_URL]);
 
-    const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const profileRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-  function handleClickOutside(event: MouseEvent) {
-    if (
-      profileRef.current &&
-      !profileRef.current.contains(event.target as Node)
-    ) {
-      setIsProfileOpen(false);
-    }
-  }
-  if (isProfileOpen) {
-    document.addEventListener('mousedown', handleClickOutside);
-  }
-  return () => {
-    document.removeEventListener('mousedown', handleClickOutside);
-  };
-}, [isProfileOpen]);
-
-  // Optional: Close dropdown when clicking outside
-  useEffect(() => {
-  const empId = localStorage.getItem('userId');
-  const role = localStorage.getItem('role') || 'Employees';
-  if (!empId) return;
-
-  fetch(`${scriptUrl}?EMP_ID=${empId}&role=${role}`)
-    .then(res => res.json())
-    .then(data => {
-      if (data.IMAGE_URL) {
-        fetch(`${scriptUrl}?fileId=${data.IMAGE_URL}`)
-          .then(res => res.text())
-          .then(dataUri => setProfileImage(dataUri))
-          .catch(() => setProfileImage(null));
-      } else {
-        setProfileImage(null);
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        profileRef.current &&
+        !profileRef.current.contains(event.target as Node)
+      ) {
+        setIsProfileOpen(false);
       }
-    })
-    .catch(() => setProfileImage(null));
-}, []);
+    }
+    if (isProfileOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isProfileOpen]);
 
-  const [newsData, setNewsData] = useState<NewsItem[]>([]);
-useEffect(() => {
-  fetch(
-    'https://script.google.com/macros/s/AKfycbxdBeibvOx5xqJ4v6hCITckMdMGWefPCpta6sHL0lcySJMnlI0ycTX2vD8_5-fKST47/exec?action=getNews'
-  )
-    .then((res) => res.json())
-    .then(async (data) => {
-      // For each news item, fetch the base64 image
-      const updated = await Promise.all(
-        data.map(async (item) => {
-          if (item.imageId) {
-            const res = await fetch(
-              `https://script.google.com/macros/s/AKfycbxdBeibvOx5xqJ4v6hCITckMdMGWefPCpta6sHL0lcySJMnlI0ycTX2vD8_5-fKST47/exec?action=getImage&id=${item.imageId}`
-            );
-            const base64 = await res.text();
-            return {
-              ...item,
-              image: `data:image/png;base64,${base64}`, // 👈 Embed image as base64
-              fullText: `${item.description}\n`,
-            };
-          } else {
-            return {
-              ...item,
-              image: '', // No image available
-              fullText: `${item.description}\n`,
-            };
-          }
-        })
-      );
+  useEffect(() => {
+    const empId = localStorage.getItem('userId');
+    const role = localStorage.getItem('role') || 'Employees';
+    if (!empId) return;
 
-      setNewsData(updated);
-    })
-    .catch((err) => console.error('Failed to fetch news:', err));
-}, []);
+    fetch(`${scriptUrl}?EMP_ID=${empId}&role=${role}`)
+      .then(res => res.json())
+      .then(data => {
+        if (data.IMAGE_URL) {
+          fetch(`${scriptUrl}?fileId=${data.IMAGE_URL}`)
+            .then(res => res.text())
+            .then(dataUri => setProfileImage(dataUri))
+            .catch(() => setProfileImage(null));
+        } else {
+          setProfileImage(null);
+        }
+      })
+      .catch(() => setProfileImage(null));
+  }, [scriptUrl]);
 
+  useEffect(() => {
+    fetch(
+      'https://script.google.com/macros/s/AKfycbxdBeibvOx5xqJ4v6hCITckMdMGWefPCpta6sHL0lcySJMnlI0ycTX2vD8_5-fKST47/exec?action=getNews'
+    )
+      .then((res) => res.json())
+      .then(async (data) => {
+        // For each news item, fetch the base64 image
+        const updated = await Promise.all(
+          data.map(async (item) => {
+            if (item.imageId) {
+              const res = await fetch(
+                `https://script.google.com/macros/s/AKfycbxdBeibvOx5xqJ4v6hCITckMdMGWefPCpta6sHL0lcySJMnlI0ycTX2vD8_5-fKST47/exec?action=getImage&id=${item.imageId}`
+              );
+              const base64 = await res.text();
+              return {
+                ...item,
+                image: `data:image/png;base64,${base64}`, // 👈 Embed image as base64
+                fullText: `${item.description}\n`,
+              };
+            } else {
+              return {
+                ...item,
+                image: '', // No image available
+                fullText: `${item.description}\n`,
+              };
+            }
+          })
+        );
 
+        setNewsData(updated);
+      })
+      .catch((err) => console.error('Failed to fetch news:', err));
+  }, []);
 
+  useEffect(() => {
+    const sheetId = localStorage.getItem('spreadsheetId');
+    if (!sheetId) {
+      setCompletedCoursesCount(0);
+      setCoursesLoading(false);
+      return;
+    }
+    fetch(`${TRAINING_SCRIPT_URL}?sheetId=${sheetId}`)
+      .then(res => res.json())
+      .then(data => {
+        setCompletedCoursesCount(Array.isArray(data.completed) ? data.completed.length : 0);
+      })
+      .catch(() => setCompletedCoursesCount(0))
+      .finally(() => setCoursesLoading(false));
+  }, [TRAINING_SCRIPT_URL]);
+
+  // Early return check - now after all hooks
+  if (!localStorage.getItem('userEmail')) {
+    return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
+  }
 
   // Format join date if it's in a different format
   const formatJoinDate = (dateStr: string) => {
@@ -370,12 +637,6 @@ useEffect(() => {
     }
   };
 
-  const [hoveredCardIndex, setHoveredCardIndex] = useState<number | null>(null);
-  const [showConfetti, setShowConfetti] = useState(false);
-  const [showPopup, setShowPopup] = useState(false);
-  const [selectedNews, setSelectedNews] = useState<NewsItem | null>(null);
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-
   const handleLogout = () => {
     console.log('Logout initiated...');
     console.log('localStorage before clear:', { ...localStorage });
@@ -391,26 +652,8 @@ useEffect(() => {
     navigate('/');
   };
 
-  // State for completed courses
-  const [completedCoursesCount, setCompletedCoursesCount] = useState<number | null>(null);
-  const [coursesLoading, setCoursesLoading] = useState(true);
-  const TRAINING_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwAlAIg39DiQgbYnlivOr9zIowb_2Y3iW9o1kDFBItgMYPxqewxeLX1b7hbrXs61MeWAA/exec';
 
-  useEffect(() => {
-    const sheetId = localStorage.getItem('spreadsheetId');
-    if (!sheetId) {
-      setCompletedCoursesCount(0);
-      setCoursesLoading(false);
-      return;
-    }
-    fetch(`${TRAINING_SCRIPT_URL}?sheetId=${sheetId}`)
-      .then(res => res.json())
-      .then(data => {
-        setCompletedCoursesCount(Array.isArray(data.completed) ? data.completed.length : 0);
-      })
-      .catch(() => setCompletedCoursesCount(0))
-      .finally(() => setCoursesLoading(false));
-  }, []);
+
 
   const statCards = [
     coursesLoading || completedCoursesCount === null
@@ -496,17 +739,15 @@ useEffect(() => {
       setShowPopup(false);
     }, 2000);
   };
-  const leaveSummaryString = localStorage.getItem('leaveSummary');
-  const leaveSummary = leaveSummaryString ? JSON.parse(leaveSummaryString) : null;
+
+  // Calculate remaining leave based on balance state - same logic as LeaveManagement
   const leaveLabels = ['Casual Leave', 'Sick Leave', 'Earned Leave'];
-  // Subtract CsT, ST, ET from casual, sick, earned respectively
-  const casual = leaveSummary ? (leaveSummary.casual || 0) - (leaveSummary.cst || 0) : 0;
-  const sick = leaveSummary ? (leaveSummary.sick || 0) - (leaveSummary.ST || 0) : 0;
-  const earned = leaveSummary ? (leaveSummary.earned || 0) - (leaveSummary.ET || 0) : 3;
+  const casual = balance.casual.total - balance.casual.used;
+  const sick = balance.sick.total - balance.sick.used;
+  const earned = balance.annual.total - balance.annual.used;
   const leaveValues = [casual, sick, earned];
   const totalLeaveDays = leaveValues.reduce((sum, val) => sum + val, 0);
   const leaveColors = ['#3B82F6', '#EF4444', '#10B981'];
-  const [showTimeTracker, setShowTimeTracker] = useState(false);
   const leavePieData = {
     labels: leaveLabels,
     datasets: [
@@ -526,33 +767,6 @@ useEffect(() => {
       legend: { position: 'bottom' as const },
     },
   };
-  const [upcomingHolidays, setUpcomingHolidays] = useState([]);
-  const [holidayDates, setHolidayDates] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const holidayCache = {};
-  
-  // Use the same backend URL as LeaveManagement and AdminLeaveManager
-  const HOLIDAYS_URL = 'https://script.google.com/macros/s/AKfycbzjcXK9olWAHt1y9LCR4h63q9TzRttOHStTCq9wVAbwRSJWyfRpib1Wa-gnayKaMZIG/exec';
-  
-  // Format date function - same as LeaveManagement
-  const formatDateForHolidays = (dateStr: string) => {
-    if (!dateStr) return '';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
-    
-    if (dateStr.includes('T')) {
-      const date = new Date(dateStr);
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    }
-    
-    const date = new Date(dateStr);
-    if (!isNaN(date.getTime())) {
-      return date.toISOString().split('T')[0];
-    }
-    return dateStr;
-  };
   
   // Helper function to format date for display
   const formatDate = (dateString: string) => {
@@ -565,58 +779,6 @@ useEffect(() => {
     });
   };
   
-  const fetchHolidaysForMonth = async (month, year) => {
-  const cacheKey = `${year}-${String(month).padStart(2, '0')}`;
-  if (holidayCache[cacheKey]) {
-    setUpcomingHolidays(holidayCache[cacheKey].upcomingHolidays);
-    setHolidayDates(holidayCache[cacheKey].holidayDates);
-    return;
-  }
-  setLoading(true);
-  try {
-    const response = await fetch(`${HOLIDAYS_URL}?action=getHolidays`);
-    const data = await response.json();
-    console.log('Raw holiday data from backend:', data);
-    
-    if (Array.isArray(data)) {
-      const holidays = data.map((h: any) => ({
-        date: h.date || h.Date,
-        name: h.title || h.Title,
-        category: h.category || h.Category,
-      }));
-      
-      console.log('Processed holidays:', holidays);
-      
-      // Filter holidays for the requested month and year
-      const filteredHolidays = holidays.filter(h => {
-        const holidayDate = new Date(formatDateForHolidays(h.date));
-        console.log(`Holiday: ${h.name}, Date: ${h.date}, Formatted: ${formatDateForHolidays(h.date)}, Month: ${holidayDate.getMonth() + 1}, Year: ${holidayDate.getFullYear()}`);
-        return holidayDate.getFullYear() === year && holidayDate.getMonth() + 1 === month;
-      });
-      
-      console.log(`Filtered holidays for ${month}/${year}:`, filteredHolidays);
-      
-      setUpcomingHolidays(filteredHolidays);
-      setHolidayDates(filteredHolidays.map(h => formatDateForHolidays(h.date)));
-      holidayCache[cacheKey] = {
-        upcomingHolidays: filteredHolidays,
-        holidayDates: filteredHolidays.map(h => formatDateForHolidays(h.date)),
-      };
-    }
-  } catch (error) {
-    console.error("Failed to fetch holidays", error);
-  } finally {
-    setLoading(false);
-  }
-};
-// Fetch current month on mount
-useEffect(() => {
-  const today = new Date();
-  fetchHolidaysForMonth(today.getMonth() + 1, today.getFullYear());
-}, []);
-const scriptUrl = 'https://script.google.com/macros/s/AKfycbz0b9c2rTYUGRSyVbbsXVcnenIFOIbsuQY2JrvP_Ar65QW1fIJcv61Y39aXA-VOing0dg/exec';
-const [profileImage, setProfileImage] = useState<string | null>(null);
-const [profileLoading, setProfileLoading] = useState(true);
   return (
     <div className="min-h-screen flex flex-col bg-gray-50">
      <header className="bg-white shadow-sm border-b border-gray-200 px-6 py-4 flex justify-between items-center">
@@ -816,55 +978,67 @@ const [profileLoading, setProfileLoading] = useState(true);
     Leave Summary
   </h2>
 
-  <div className="flex flex-col lg:flex-row items-center justify-between gap-10 flex-1">
-    {/* Pie Chart */}
-    <div className="h-[220px] w-[220px] relative">
-      <Pie data={leavePieData} options={{ ...leavePieOptions, plugins: { legend: { display: false } } }} />
+  {balanceLoading ? (
+    <div className="flex items-center justify-center h-full">
+      <div className="text-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-500 mx-auto mb-4"></div>
+        <p className="text-gray-600">Loading leave balance...</p>
+      </div>
+    </div>
+  ) : (
+    <div className="flex flex-col lg:flex-row items-center justify-between gap-10 flex-1">
+      {/* Pie Chart */}
+      <div className="h-[220px] w-[220px] relative">
+        <Pie data={leavePieData} options={{ ...leavePieOptions, plugins: { legend: { display: false } } }} />
 
-      {/* 👇 Custom Legend aligned in a single row */}
-      <div className="mt-4 flex justify-center gap-4 text-sm absolute bottom-[-36px] left-1/2 transform -translate-x-1/2">
-        <div className="flex items-center gap-2">
-          <span className="w-4 h-4 bg-blue-500 rounded-sm"></span>
-          <span className="text-gray-700">Casual</span>
+        {/* 👇 Custom Legend aligned in a single row */}
+        <div className="mt-4 flex justify-center gap-4 text-sm absolute bottom-[-36px] left-1/2 transform -translate-x-1/2">
+          <div className="flex items-center gap-2">
+            <span className="w-4 h-4 bg-blue-500 rounded-sm"></span>
+            <span className="text-gray-700">Casual</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-4 h-4 bg-red-500 rounded-sm"></span>
+            <span className="text-gray-700">Sick</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-4 h-4 bg-green-500 rounded-sm"></span>
+            <span className="text-gray-700">Earned</span>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="w-4 h-4 bg-red-500 rounded-sm"></span>
-          <span className="text-gray-700">Sick</span>
+      </div>
+
+      {/* Breakdown Cards */}
+      <div className="flex-1 flex flex-col gap-4 w-full">
+        <div className="bg-blue-50 rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
+          <div>
+            <p className="text-blue-600 font-semibold">Casual Leave</p>
+            <p className="text-sm text-gray-600">Relax or handle personal matters</p>
+            <p className="text-xs text-gray-500">{balance.casual.used} used / {balance.casual.total} total</p>
+          </div>
+          <span className="text-2xl font-bold text-blue-700">{leaveValues[0]} days</span>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="w-4 h-4 bg-green-500 rounded-sm"></span>
-          <span className="text-gray-700">Earned</span>
+
+        <div className="bg-red-50 rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
+          <div>
+            <p className="text-red-600 font-semibold">Sick Leave</p>
+            <p className="text-sm text-gray-600">For health-related absence</p>
+            <p className="text-xs text-gray-500">{balance.sick.used} used / {balance.sick.total} total</p>
+          </div>
+          <span className="text-2xl font-bold text-red-600">{leaveValues[1]} days</span>
+        </div>
+
+        <div className="bg-green-50 rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
+          <div>
+            <p className="text-green-600 font-semibold">Earned Leave</p>
+            <p className="text-sm text-gray-600">Accumulated paid leave</p>
+            <p className="text-xs text-gray-500">{balance.annual.used} used / {balance.annual.total} total</p>
+          </div>
+          <span className="text-2xl font-bold text-green-700">{leaveValues[2]} days</span>
         </div>
       </div>
     </div>
-
-    {/* Breakdown Cards */}
-    <div className="flex-1 flex flex-col gap-4 w-full">
-      <div className="bg-blue-50 rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
-        <div>
-          <p className="text-blue-600 font-semibold">Casual Leave</p>
-          <p className="text-sm text-gray-600">Relax or handle personal matters</p>
-        </div>
-        <span className="text-2xl font-bold text-blue-700">{leaveValues[0]} days</span>
-      </div>
-
-      <div className="bg-red-50 rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
-        <div>
-          <p className="text-red-600 font-semibold">Sick Leave</p>
-          <p className="text-sm text-gray-600">For health-related absence</p>
-        </div>
-        <span className="text-2xl font-bold text-red-600">{leaveValues[1]} days</span>
-      </div>
-
-      <div className="bg-green-50 rounded-lg px-4 py-3 flex items-center justify-between shadow-sm">
-        <div>
-          <p className="text-green-600 font-semibold">Earned Leave</p>
-          <p className="text-sm text-gray-600">Accumulated paid leave</p>
-        </div>
-        <span className="text-2xl font-bold text-green-700">{leaveValues[2]} days</span>
-      </div>
-    </div>
-  </div>
+  )}
 </div>
 
                 {/* Holiday Calendar */}

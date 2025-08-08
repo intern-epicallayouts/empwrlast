@@ -30,6 +30,8 @@ import {
 } from 'date-fns';
 import { Home, Bell, User, UserCircle, Pencil, Trash2, PlusCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import NotAuthorized from './NotAuthorized';
+import RequireLogin from '@/components/ui/RequireLogin';
 
 interface Event {
   eventId?: number; 
@@ -42,6 +44,14 @@ interface Event {
 const BACK_URL="https://script.google.com/macros/s/AKfycby4mIl3BeOq_YW0E5Q_eSMCvZkKl0VWHnGBkD524zyN0BS-F9NnqeNdShxbgJtez9tjvw/exec";
 const back="https://script.google.com/macros/s/AKfycbwwzbb80PQYMI_Ub_3AUWRx9K9WP94wpySZWUFzv6XD7UefJxAoHDvd-Mv346HWUSgfkg/exec";
 const CompanyCalendar: React.FC = () => {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
+    return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
+  }
   const navigate = useNavigate();
   const today = new Date();
   const [events, setEvents] = useState<Event[]>([]);

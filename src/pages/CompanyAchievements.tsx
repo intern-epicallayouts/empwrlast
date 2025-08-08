@@ -1,55 +1,93 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Bell, User, UserCircle, Home } from 'lucide-react';
-import { Card, CardContent } from '@/components/ui/card';
+import React, { useEffect, useState } from 'react';
+import { Bell, Home, User, UserCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 interface Achievement {
+  no: number;
   title: string;
-  text: string;
-  imageUrl: string;
-  imageId?: string;
+  description: string;
+  link: string;
+  image?: string; // base64 version
 }
-
+const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwy0J3aWf94tJWwhvaBqBqo1osiHAQAhX-qwcRAQuBq6vYWQvMgLf3e2V-QK-P0JbM2/exec';
 const EmployeeCompanyAchievements = () => {
-  if (!localStorage.getItem('userEmail')) {
-    return <RequireLogin />;
+  if (!localStorage.getItem('userEmail')) return <RequireLogin />;
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
   }
-
-  const [coverTitle, setCoverTitle] = useState('Our Company Achievements');
-  const [coverText, setCoverText] = useState(
-    'Celebrating milestones, innovation, and excellence that define our journey towards success.'
-  );
-  const [coverImage, setCoverImage] = useState('/api/placeholder/800/600');
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const profileRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const [thumbnailUrl, setThumbnailUrl] = useState<string>('');
+  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
 
-  // Close profile dropdown on outside click
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
-        setIsProfileOpen(false);
-      }
+    fetch(
+      'https://script.google.com/macros/s/AKfycbzNolePmKWwj8hR1Tg5kaOOHSExinucKdthhpZAPxOXc1sa5S6sZ61VdJVDx8QXY5lC/exec?action=getAllAchievements'
+    )
+      .then((res) => res.json())
+      .then(async (data: Achievement[]) => {
+        const updated = await Promise.all(
+  data.map(async (item) => {
+    const fileIdMatch = item.link.match(/\/d\/([^/]+)/);
+    if (!fileIdMatch) {
+      console.warn('Invalid link format:', item.link);
+      return { ...item, image: '' };
     }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
-  // Fetch achievements from backend
-  useEffect(() => {
-    fetch('https://script.google.com/macros/s/AKfycbz4b-YxVjQQ6vzGimmuIg7XSI6Oacd9rC81-YBz-GMzZ2OsYCFr0NBn60GgZGMFEPjP/exec?action=fetch')
-      .then(res => res.ok ? res.json() : Promise.reject(res.statusText))
-      .then(data => {
-        if (data.status === 'success') {
-          setAchievements(data.achievements);
-        }
-        console.log('Fetched Achievements:', data.achievements);
+    const fileId = fileIdMatch[1];
 
+    try {
+      const res = await fetch(
+        `https://script.google.com/macros/s/AKfycbzNolePmKWwj8hR1Tg5kaOOHSExinucKdthhpZAPxOXc1sa5S6sZ61VdJVDx8QXY5lC/exec?action=getImage&id=${fileId}`
+      );
+      console.log(res);
+      const base64 = await res.text();
+      return {
+        ...item,
+        image: `data:image/png;base64,${base64}`,
+      };
+    } catch (err) {
+      console.error('Image fetch failed for:', item.title, err);
+      return { ...item, image: '' };
+    }
+  })
+);
+
+        setAchievements(updated);
       })
-      .catch(err => console.error('Fetch error', err));
+      .catch((err) => console.error('Failed to fetch achievements:', err));
   }, []);
+  const fetchThumbnail = async () => {
+    try {
+      const res = await fetch(`${WEB_APP_URL}?action=getThumbnail`);
+      const data = await res.json();
+      const link = data.link;
+  
+      const fileIdMatch = link?.match(/\/d\/([^/]+)/);
+      const fileId = fileIdMatch ? fileIdMatch[1] : null;
+  
+      if (!fileId) {
+        console.warn("No valid fileId found in thumbnail link");
+        return;
+      }
+  
+      const imageRes = await fetch(`${WEB_APP_URL}?action=getImage&id=${fileId}`);
+      const base64 = await imageRes.text();
+  
+      setThumbnailUrl(`data:image/png;base64,${base64}`);
+    } catch (err) {
+      console.error("Failed to fetch thumbnail:", err);
+    }
+  };
+  
+    useEffect(() => {
+    fetchThumbnail();
+  }, []);
+  
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-muted/20 to-primary/5">
@@ -66,22 +104,17 @@ const EmployeeCompanyAchievements = () => {
         <div className="flex items-center space-x-6">
           <span className="text-lg font-bold text-green-700">EMPWR</span>
 
-          <button
-            onClick={() => navigate('/notifications')}
-            className="relative text-green-800 hover:text-green-900"
-          >
+          <button onClick={() => navigate('/notifications')} className="text-green-800 hover:text-green-900">
             <Bell className="h-5 w-5" />
           </button>
 
-          {/* Profile Dropdown */}
-          <div className="relative" ref={profileRef}>
+          <div className="relative">
             <button
-              onClick={() => setIsProfileOpen(prev => !prev)}
+              onClick={() => setIsProfileOpen(!isProfileOpen)}
               className="w-10 h-10 flex items-center justify-center hover:bg-green-100 rounded-full"
             >
               <User className="w-5 h-5 text-green-700" />
             </button>
-
             {isProfileOpen && (
               <div className="absolute right-0 mt-2 w-44 bg-white shadow-lg rounded-lg z-50">
                 <button
@@ -108,98 +141,67 @@ const EmployeeCompanyAchievements = () => {
         </div>
       </header>
 
-      {/* Cover Section */}
+      {/* Cover */}
       <section
         className="relative h-[70vh] w-full bg-cover bg-center flex items-center justify-center overflow-hidden"
-        style={{ backgroundImage: `url(${coverImage})` }}
+        style={{ backgroundImage: `url(${thumbnailUrl || '/cover_default.jpg'})` }}
+
       >
         <div className="absolute inset-0 bg-gradient-to-br from-black/60 via-black/40 to-black/60" />
         <div className="relative z-10 text-center px-6 max-w-5xl">
           <h1 className="text-5xl md:text-7xl font-bold mb-8 text-white drop-shadow-2xl leading-tight">
-            {coverTitle}
+            Our Company Achievements
           </h1>
           <p className="text-xl md:text-2xl text-white/90 drop-shadow-lg leading-relaxed">
-            {coverText}
+            Celebrating milestones, innovation, and excellence that define our journey toward success.
           </p>
         </div>
       </section>
 
-      {/* Achievements Section */}
-      <div className="py-20 px-6 max-w-7xl mx-auto">
-        <div className="text-center mb-16">
-          <h2 className="text-4xl md:text-5xl font-bold text-foreground mb-6">Our Achievements</h2>
-          <p className="text-xl text-muted-foreground max-w-3xl mx-auto">
-            Discover the milestones that have shaped our journey and continue to drive our success forward
-          </p>
-        </div>
+      {/* Achievements */}
+  
+<div className="py-10 px-4 max-w-6xl mx-auto">
+  <h2 className="text-3xl font-bold text-center mb-10 text-green-800">Our Achievements</h2>
 
-        {achievements.length === 0 ? (
-          <div className="text-center py-20">
-            <Card className="bg-gradient-to-br from-muted/20 to-muted/40 border-muted">
-              <CardContent className="p-12">
-                <h3 className="text-2xl font-semibold text-muted-foreground mb-4">
-                  No achievements yet
-                </h3>
-                <p className="text-lg text-muted-foreground">
-                  Stay tuned! Amazing achievements will be shared here soon.
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-        ) : (
-          <div className="space-y-32">
-            {achievements.map((achievement, index) => (
-              <div
-                key={index}
-                className={
-                  achievement.imageUrl
-                    ? `flex flex-col lg:flex-row items-center gap-12 ${
-                        index % 2 !== 0 ? 'lg:flex-row-reverse' : ''
-                      }`
-                    : 'flex flex-col items-center text-center max-w-4xl mx-auto'
-                }
-              >
-                {/* Image section */}
-                {achievement.imageUrl && (
-                  <div className="w-full lg:w-1/2 relative group">
-                    <div className="overflow-hidden rounded-2xl shadow-2xl">
-                      <img
-                        src={achievement.imageUrl}
-                        alt={achievement.title}
-                        className="w-full h-80 lg:h-96 object-cover transition-all duration-700 group-hover:scale-110"
-                      />
-                    </div>
-                    <div className="absolute inset-0 bg-gradient-to-t from-primary/20 to-transparent opacity-0 group-hover:opacity-100 transition-all duration-500 rounded-2xl" />
-                  </div>
-                )}
-
-                {/* Content section */}
-                <div className={`w-full ${achievement.imageUrl ? 'lg:w-1/2' : ''} ${index % 2 !== 0 && achievement.imageUrl ? 'lg:pr-12' : achievement.imageUrl ? 'lg:pl-12' : ''}`}>
-                  <div className="space-y-6">
-                    <div className="inline-block">
-                      <span className="text-sm font-semibold text-primary bg-primary/10 px-4 py-2 rounded-full">
-                        Achievement #{index + 1}
-                      </span>
-                    </div>
-
-                    <h3 className="text-3xl lg:text-4xl font-bold text-foreground leading-tight">
-                      {achievement.title}
-                    </h3>
-
-                    <p className="text-lg lg:text-xl text-muted-foreground leading-relaxed">
-                      {achievement.text}
-                    </p>
-
-                    <div className="pt-4">
-                      <div className="w-20 h-1 bg-gradient-to-r from-primary to-primary/50 rounded-full"></div>
-                    </div>
-                  </div>
+  {achievements.length === 0 ? (
+    <p className="text-center text-gray-500 italic">No achievements yet.</p>
+  ) : (
+    <div className="space-y-12">
+      {achievements.map((item, idx) => {
+        const isEven = idx % 2 === 1;
+        return (
+          <div
+            key={idx}
+            className={`flex flex-col md:flex-row items-center md:items-stretch gap-0 md:gap-8 ${
+              isEven ? 'md:flex-row-reverse' : ''
+            }`}
+          >
+            <div className="flex-1 flex items-center justify-center">
+              {item.image ? (
+                <img
+                  src={item.image}
+                  alt={item.title}
+                  className="w-full md:w-[400px] h-[250px] object-contain rounded-xl shadow"
+                />
+              ) : (
+                <div className="w-full md:w-[400px] h-[250px] bg-gray-200 flex items-center justify-center text-gray-500 italic rounded-xl shadow">
+                  No image available
                 </div>
-              </div>
-            ))}
+              )}
+            </div>
+            <div className="flex-1 flex flex-col justify-center px-2 py-4 md:py-0">
+              <h3 className="text-2xl font-bold text-green-800 mb-2">{item.title}</h3>
+              <p className="text-gray-700 text-base whitespace-pre-line mb-4">{item.description}</p>
+              {/* Add any action buttons here if needed */}
+            </div>
           </div>
-        )}
-      </div>
+        );
+      })}
+    </div>
+  )}
+</div>
+
+
     </div>
   );
 };

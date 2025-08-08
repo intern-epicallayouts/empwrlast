@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Home, Upload, User } from 'lucide-react';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 interface ProfileData {
   EMP_ID: string;
@@ -22,6 +23,8 @@ interface ProfileData {
   IMAGE_URL?: string;
 }
 
+
+
 const CardSection = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="bg-white rounded-2xl shadow-sm border mb-6">
     <div className="bg-green-100 px-6 py-3 rounded-t-2xl border-b border-green-200">
@@ -40,19 +43,25 @@ const Field = ({ label, value }: { label: string; value: string | number }) => (
   </div>
 );
 
-const scriptUrl = 'https://script.google.com/macros/s/AKfycbz0b9c2rTYUGRSyVbbsXVcnenIFOIbsuQY2JrvP_Ar65QW1fIJcv61Y39aXA-VOing0dg/exec';
+const scriptUrl ='https://script.google.com/macros/s/AKfycbwZSUY9DQHNIdcj58CwToFefzyONu5N3ZT96Ugv9NLEfw1rQlA-Z0gbNt2qy8SrTSnS/exec';
 
 const Profile = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
   }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
+  }
   const navigate = useNavigate();
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
   useEffect(() => {
-    const empId = localStorage.getItem('userId') || '4';
+    const empId = localStorage.getItem('userId');
     const userRole = localStorage.getItem('userRole');
     const role = userRole === 'admin' ? 'Admin' : 'Employees';
     fetch(`${scriptUrl}?EMP_ID=${empId}&role=${role}`)
@@ -72,60 +81,103 @@ const Profile = () => {
       });
   }, []);
 
-  useEffect(() => {
-    if (imageUrl && imageUrl.startsWith(scriptUrl)) {
-      fetch(imageUrl, { method: 'GET' })
-        .then(res => res.text())
-        .then(dataUri => setImageUrl(dataUri))
-        .catch(err => console.error('Failed to load image:', err));
+    useEffect(() => {
+      if (imageUrl && imageUrl.startsWith(scriptUrl)) {
+        fetch(imageUrl, { method: 'GET' })
+          .then(res => res.text())
+          .then(dataUri => setImageUrl(dataUri))
+          .catch(err => console.error('Failed to load image:', err));
+      }
+    }, [imageUrl]);
+    const handlePasswordChange = async () => {
+    if (!profile || !newPassword) return;
+
+    setIsUpdatingPassword(true);
+    const payload = {
+      EMP_ID: profile.EMP_ID,
+      newPassword,
+      action: "changePassword"
+    };
+
+    try {
+      const res = await fetch(scriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      });
+
+      const result = await res.json();
+      if (result.status === "success") {
+        alert("Password updated successfully");
+        setNewPassword('');
+      } else {
+        alert(result.message || "Failed to update password");
+      }
+    } catch (error) {
+      console.error("Password update error:", error);
+      alert("An error occurred while updating password");
+    } finally {
+      setIsUpdatingPassword(false);
     }
-  }, [imageUrl]);
+  };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !profile) return;
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
+const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const file = e.target.files?.[0];
+  if (file) {
+    setSelectedFile(file);
+    handleProfileUpload(file); // Call the uploader with the file
+  }
+};
+
+  const handleProfileUpload = async (file: File) => {
+  try {
     setIsUploading(true);
-    const userRole = localStorage.getItem('userRole');
-    const role = userRole === 'admin' ? 'Admin' : 'Employees';
 
     const reader = new FileReader();
     reader.onloadend = async () => {
       const base64Data = (reader.result as string).split(',')[1];
+
       const payload = {
-        EMP_ID: profile.EMP_ID.toString(),
+        action: "uploadProfileImage",
+        EMP_ID: localStorage.getItem("userId"),
         imageData: base64Data,
         fileName: file.name,
         mimeType: file.type,
-        role: role,
+        role: localStorage.getItem("userRole") === "admin" ? "Admin" : "Employees",
       };
 
-      try {
-        const res = await fetch(scriptUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload),
-        });
+      const response = await fetch(scriptUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "text/plain;charset=utf-8", // ✅ for Apps Script
+        },
+        body: JSON.stringify(payload),
+      });
 
-        const result = await res.json();
-        if (result.fileId) {
-          const fileIdUrl = `${scriptUrl}?fileId=${result.fileId}`;
-          setImageUrl(fileIdUrl);
-          setIsUploading(false);
-          window.location.reload(); // Reload the page after successful upload
-        } else {
-          setIsUploading(false);
-          window.location.reload(); // Reload the page after successful upload
-        }
-      } catch (error) {
-        console.error('Upload error:', error);
-        setIsUploading(false);
-        alert('Upload failed');
+      const data = await response.json();
+      console.log(data);
+
+      if (data.status === "success") {
+        alert("Profile image uploaded successfully!");
+        // Refetch the image
+        setImageUrl(`${scriptUrl}?fileId=${data.fileId}`);
+      } else {
+        alert("Upload failed: " + data.message);
       }
     };
 
     reader.readAsDataURL(file);
-  };
+  } catch (error) {
+    console.error("Upload error:", error);
+    alert("An error occurred while uploading the image.");
+  } finally {
+    setIsUploading(false);
+  }
+};
+
+
 
   if (!profile) {
     return (
@@ -185,6 +237,24 @@ const Profile = () => {
             />
           </label>
         </div>
+        <div className="mt-6">
+          <input
+            type="password"
+            placeholder="New Password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="border rounded px-3 py-2 w-full text-sm mb-2"
+            disabled={isUpdatingPassword}
+          />
+          <button
+            onClick={handlePasswordChange}
+            className="w-full bg-green-600 text-white text-sm py-2 rounded hover:bg-green-700"
+            disabled={isUpdatingPassword || !newPassword}
+          >
+            {isUpdatingPassword ? 'Updating...' : 'Update Password'}
+          </button>
+        </div>
+
       </aside>
 
       <main className="w-full md:w-3/4 p-6 pt-28 overflow-y-auto">

@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 type TicketType = {
   ID: string;
@@ -14,11 +15,15 @@ type TicketType = {
 };
 
 const SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbx1Dfw-sA-_-45H1v-nsRTpapwG_DkzFUDYP1g5iwdRPn2O5J1SXHlO1vHo0BmCRUEd/exec';
+  'https://script.google.com/macros/s/AKfycbxaQ43g9OXFhgdnH2hL7FhS8gTGS-dwnB1jiRwir9qlJvNCe9CT9ZPeEnNP-v3GjuISDQ/exec';
 
 const Ticket = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
   }
   const [sheetId, setSheetId] = useState<string | null>(null);
   const [tickets, setTickets] = useState<TicketType[]>([]);

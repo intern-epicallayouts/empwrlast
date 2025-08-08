@@ -10,6 +10,7 @@ import {
 } from 'recharts';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import NotAuthorized from './NotAuthorized';
 
 type Employee = {
   id: string;
@@ -34,9 +35,10 @@ type TimesheetEntry = {
 
 type Course = {
   name: string;
-  status: string;
-  enrolledDate: string;
-  completionDate: string;
+  platform: string;
+  deadline: string;
+  link: string;
+  topic: string;
 };
 
 const CHART_COLORS = {
@@ -44,12 +46,9 @@ const CHART_COLORS = {
   courses: '#2563eb'
 };
 
-// API URLs
 const EMPLOYEE_API_URL = 'https://script.google.com/macros/s/AKfycbxeKUf-9LFaMvH8tBa9jGuTMz5_h1Uk9N85cjtdNeyl1xLn16bDZqBZZPHonj-6Ba94_w/exec';
-// Use the same URL if course management is integrated into the employee API
-const COURSE_MANAGEMENT_URL = 'https://script.google.com/macros/s/AKfycbxJQxqKrmcfxwbrakC01PjIZjbz--P8wbKso7BhEhxivN6IKOY935dQJ3BNEGl0HRsH1w/exec';
+const TRAINING_API_URL = 'https://script.google.com/macros/s/AKfycbwAlAIg39DiQgbYnlivOr9zIowb_2Y3iW9o1kDFBItgMYPxqewxeLX1b7hbrXs61MeWAA/exec';
 
-// Constants
 const months = [
   'All Months',
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -57,8 +56,13 @@ const months = [
 ];
 
 const AdminAnalytics = () => {
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [selectedEmployee, setSelectedEmployee] = useState('');
@@ -70,7 +74,6 @@ const AdminAnalytics = () => {
   const [selectedWeekData, setSelectedWeekData] = useState<WeeklyData | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [loading, setLoading] = useState(true);
   const [timesheetEntries, setTimesheetEntries] = useState<TimesheetEntry[]>([]);
   const [completedCourses, setCompletedCourses] = useState<Course[]>([]);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -85,24 +88,19 @@ const AdminAnalytics = () => {
       const response = await fetch(`${EMPLOYEE_API_URL}?type=employeeList`);
       const data = await response.json();
       setEmployees(data || []);
-      // Don't auto-select employee, let user choose
     } catch (error) {
-      console.error('Error fetching employees:', error);
       setEmployees([]);
     }
   };
 
   // Fetch timesheet data for selected employee, month, and year
   const fetchTimesheetData = async (empId: string, month: string, year: string) => {
-    if (!empId) return;
-    
+    if (!empId) return [];
     try {
       const response = await fetch(`${EMPLOYEE_API_URL}?type=timesheet&empId=${encodeURIComponent(empId)}`);
       const data = await response.json();
-      
       let columns = [];
       let rows = [];
-      
       if (data.columns && data.rows) {
         columns = data.columns;
         rows = data.rows;
@@ -110,21 +108,16 @@ const AdminAnalytics = () => {
         columns = data[0];
         rows = data.slice(1);
       }
-
-      // Parse timesheet entries
       const entries: TimesheetEntry[] = [];
       rows.forEach((row: string[]) => {
         row.forEach((cell: string, colIdx: number) => {
           if (cell && typeof cell === 'string' && cell.trim() !== '') {
             const date = columns[colIdx];
             const cellEntries = cell.includes('||') ? cell.split('||') : [cell];
-            
             cellEntries.forEach(entry => {
               const parts = entry.split('|').map(s => s.trim());
               if (parts.length >= 4) {
                 const [project, task, start, end] = parts;
-                
-                // Calculate hours
                 const parseTime = (t: string) => {
                   const [h, m, s] = t.split(':').map(Number);
                   return h * 60 + m + (s ? s / 60 : 0);
@@ -133,8 +126,7 @@ const AdminAnalytics = () => {
                 const endMins = parseTime(end);
                 let hours = (endMins - startMins) / 60;
                 if (hours < 0) hours += 24;
-                hours = Math.round(hours * 100) / 100; // Round to 2 decimal places
-                
+                hours = Math.round(hours * 100) / 100;
                 entries.push({
                   date,
                   project,
@@ -148,145 +140,37 @@ const AdminAnalytics = () => {
           }
         });
       });
-
-      // Filter entries by selected month and year
       const filteredEntries = entries.filter(entry => {
         const entryDate = new Date(entry.date);
         const entryMonth = entryDate.toLocaleString('default', { month: 'long' });
         const entryYear = entryDate.getFullYear().toString();
-        
-        // If "All Months" is selected, only filter by year
         if (month === 'All Months') {
           return entryYear === year;
         }
-        
         return entryMonth === month && entryYear === year;
       });
-
-      setTimesheetEntries(filteredEntries);
       return filteredEntries;
     } catch (error) {
-      console.error('Error fetching timesheet data:', error);
-      setTimesheetEntries([]);
       return [];
     }
   };
 
   // Fetch completed courses for selected employee
-  const fetchCompletedCourses = async (empId: string) => {
+  const fetchCompletedCoursesDirect = async (empId: string) => {
     if (!empId) return [];
-    
     try {
-      console.log('Fetching course data for employee:', empId);
-      
-      // Method 1: Try the course management API with courseStatus action
-      try {
-        console.log('Trying course management API...');
-        const response = await fetch(`${COURSE_MANAGEMENT_URL}?action=courseStatus`);
-        const allCourseData = await response.json();
-        
-        console.log('Raw course data response from course management API:', allCourseData);
-        
-        if (allCourseData && !allCourseData.error && Array.isArray(allCourseData)) {
-          let employeeCourses: Course[] = [];
-          
-          allCourseData.forEach((courseStatus: any) => {
-            if (courseStatus.completed && Array.isArray(courseStatus.completed)) {
-              courseStatus.completed.forEach((employee: any) => {
-                if (employee.id === empId || employee.id === String(empId) || String(employee.id) === String(empId)) {
-                  employeeCourses.push({
-                    name: courseStatus.courseName || '',
-                    status: 'completed',
-                    enrolledDate: '',
-                    completionDate: employee.completedDate || ''
-                  });
-                }
-              });
-            }
-          });
-          
-          if (employeeCourses.length > 0) {
-            console.log(`✅ Found ${employeeCourses.length} completed courses from course management API`);
-            setCompletedCourses(employeeCourses);
-            return employeeCourses;
-          }
-        }
-      } catch (courseApiError) {
-        console.warn('Course management API failed:', courseApiError);
-      }
-      
-      // Method 2: Try to get course data from employee's individual sheet
-      try {
-        console.log('Trying to get course data from employee sheet...');
-        const response = await fetch(`${EMPLOYEE_API_URL}?type=courses&empId=${encodeURIComponent(empId)}`);
-        const courseData = await response.json();
-        
-        console.log('Raw course data from employee API:', courseData);
-        
-        let employeeCourses: Course[] = [];
-        
-        if (Array.isArray(courseData)) {
-          employeeCourses = courseData
-            .filter((course: any) => course.status && course.status.toLowerCase() === 'completed')
-            .map((course: any) => ({
-              name: course.courseName || course.name || course.course || '',
-              status: 'completed',
-              enrolledDate: course.enrolledDate || course.enrolled_date || '',
-              completionDate: course.completionDate || course.comp_date || course.completed_date || ''
-            }))
-            .filter(course => course.name && course.completionDate);
-        } else if (courseData && courseData.courses && Array.isArray(courseData.courses)) {
-          employeeCourses = courseData.courses
-            .filter((course: any) => course.status && course.status.toLowerCase() === 'completed')
-            .map((course: any) => ({
-              name: course.courseName || course.name || course.course || '',
-              status: 'completed',
-              enrolledDate: course.enrolledDate || course.enrolled_date || '',
-              completionDate: course.completionDate || course.comp_date || course.completed_date || ''
-            }))
-            .filter(course => course.name && course.completionDate);
-        }
-        
-        if (employeeCourses.length > 0) {
-          console.log(`✅ Found ${employeeCourses.length} completed courses from employee API`);
-          setCompletedCourses(employeeCourses);
-          return employeeCourses;
-        }
-      } catch (empApiError) {
-        console.warn('Employee course API failed:', empApiError);
-      }
-      
-      // Method 3: Mock data for testing (remove this in production)
-      console.log('No course data found, using mock data for testing...');
-      const mockCourses: Course[] = [
-        {
-          name: 'React Fundamentals',
-          status: 'completed',
-          enrolledDate: '2025-01-01',
-          completionDate: '2025-01-15'
-        },
-        {
-          name: 'TypeScript Basics',
-          status: 'completed', 
-          enrolledDate: '2025-02-01',
-          completionDate: '2025-02-28'
-        }
-      ];
-      
-      console.log('Using mock course data for testing:', mockCourses);
-      setCompletedCourses(mockCourses);
-      return mockCourses;
-      
+      const sheetId = localStorage.getItem(`employee_${empId}_sheetId`) || localStorage.getItem("spreadsheetId");
+      if (!sheetId) return [];
+      const response = await fetch(`${TRAINING_API_URL}?sheetId=${sheetId}`);
+      const data = await response.json();
+      return data.completed || [];
     } catch (error) {
-      console.error('Error fetching completed courses:', error);
-      setCompletedCourses([]);
       return [];
     }
   };
 
   // Generate weekly data from timesheet entries and completed courses
   const generateWeeklyData = useCallback((entries: TimesheetEntry[], courses: Course[], month: string, year: string): WeeklyData[] => {
-    // For "All Months", show monthly data instead of weekly
     if (month === 'All Months') {
       const monthlyData: WeeklyData[] = [
         { week: 'Q1 (Jan-Mar)', hours: 0, coursesCompleted: 0 },
@@ -294,116 +178,75 @@ const AdminAnalytics = () => {
         { week: 'Q3 (Jul-Sep)', hours: 0, coursesCompleted: 0 },
         { week: 'Q4 (Oct-Dec)', hours: 0, coursesCompleted: 0 },
       ];
-
       entries.forEach(entry => {
         const entryDate = new Date(entry.date);
-        const entryMonth = entryDate.getMonth(); // 0-11
+        const entryMonth = entryDate.getMonth();
         const quarterIndex = Math.floor(entryMonth / 3);
-        if (quarterIndex >= 0 && quarterIndex < 4 && !isNaN(entry.hours)) {
-          monthlyData[quarterIndex].hours += entry.hours;
-        }
+        monthlyData[quarterIndex].hours += entry.hours;
       });
-
-      // Round hours to 2 decimal places
       monthlyData.forEach(quarter => {
-        quarter.hours = Math.round((quarter.hours || 0) * 100) / 100;
+        quarter.hours = Math.round(quarter.hours * 100) / 100;
       });
-
-      // Calculate courses completed by quarter
       courses.forEach(course => {
-        if (course.completionDate) {
-          const completionDate = new Date(course.completionDate);
-          if (completionDate.getFullYear() === parseInt(year)) {
-            const courseMonth = completionDate.getMonth();
-            const quarterIndex = Math.floor(courseMonth / 3);
-            monthlyData[quarterIndex].coursesCompleted++;
-          }
+        const deadline = new Date(course.deadline);
+        if (deadline.getFullYear() === parseInt(year)) {
+          const courseMonth = deadline.getMonth();
+          const quarterIndex = Math.floor(courseMonth / 3);
+          monthlyData[quarterIndex].coursesCompleted++;
         }
       });
-
       return monthlyData;
     }
-
-    // Regular weekly data for specific month
     const weeks: WeeklyData[] = [
       { week: 'Week 1', hours: 0, coursesCompleted: 0 },
       { week: 'Week 2', hours: 0, coursesCompleted: 0 },
       { week: 'Week 3', hours: 0, coursesCompleted: 0 },
       { week: 'Week 4', hours: 0, coursesCompleted: 0 },
     ];
-
-    // Calculate hours by week
     entries.forEach(entry => {
       const entryDate = new Date(entry.date);
       const dayOfMonth = entryDate.getDate();
       const weekIndex = Math.min(Math.floor((dayOfMonth - 1) / 7), 3);
-      if (weekIndex >= 0 && weekIndex < 4 && !isNaN(entry.hours)) {
-        weeks[weekIndex].hours += entry.hours;
-      }
+      weeks[weekIndex].hours += entry.hours;
     });
-
-    // Round hours to 2 decimal places
     weeks.forEach(week => {
-      week.hours = Math.round((week.hours || 0) * 100) / 100;
+      week.hours = Math.round(week.hours * 100) / 100;
     });
-
-    // Calculate courses completed by week based on completion date
-    const monthIndex = months.findIndex(m => m === month) - 1; // -1 because of "All Months" at index 0
+    const monthIndex = months.findIndex(m => m === month) - 1;
+    if (monthIndex < 0) return weeks; // Prevent invalid month
     const coursesInMonth = courses.filter(course => {
-      if (!course.completionDate) return false;
-      const completionDate = new Date(course.completionDate);
-      return completionDate.getMonth() === monthIndex && completionDate.getFullYear() === parseInt(year);
+      const deadline = new Date(course.deadline);
+      return deadline.getMonth() === monthIndex && deadline.getFullYear() === parseInt(year);
     });
-
-    // Distribute courses across weeks based on actual completion date
-    coursesInMonth.forEach(course => {
-      const completionDate = new Date(course.completionDate);
-      const dayOfMonth = completionDate.getDate();
-      const weekIndex = Math.min(Math.floor((dayOfMonth - 1) / 7), 3);
+    coursesInMonth.forEach((_, index) => {
+      const weekIndex = index % 4;
       weeks[weekIndex].coursesCompleted++;
     });
-
     return weeks;
   }, []);
 
-  // Fetch employees on component mount
+  // Initial load for employees only
   useEffect(() => {
-    const loadInitialData = async () => {
-      setLoading(true);
-      await fetchEmployees();
-      setLoading(false);
-    };
-    loadInitialData();
+    fetchEmployees();
   }, []);
 
-  // Fetch data when employee, month, or year changes
+  // Load analytics when selection changes
   useEffect(() => {
-    const loadEmployeeData = async () => {
-      if (!selectedEmployee || !selectedMonth || !selectedYear) return;
-      
-      setLoading(true);
-      try {
-        // Fetch timesheet and courses in parallel
-        const [timesheetEntries, courses] = await Promise.all([
-          fetchTimesheetData(selectedEmployee, selectedMonth, selectedYear),
-          fetchCompletedCourses(selectedEmployee)
-        ]);
-        
-        // Generate weekly data from fetched data
-        const weeklyData = generateWeeklyData(timesheetEntries || [], courses || [], selectedMonth, selectedYear);
-        setWeeklyData(weeklyData);
-        
-        // Find current employee details
-        const employee = employees.find(emp => emp.id === selectedEmployee);
-        setCurrentEmployee(employee || null);
-      } catch (error) {
-        console.error('Error loading employee data:', error);
-      } finally {
-        setLoading(false);
-      }
+    if (!selectedEmployee || !selectedMonth || !selectedYear) return;
+    const loadAnalytics = async () => {
+      const [timesheet, courses] = await Promise.all([
+        fetchTimesheetData(selectedEmployee, selectedMonth, selectedYear),
+        fetchCompletedCoursesDirect(selectedEmployee)
+      ]);
+      setTimesheetEntries(timesheet);
+      setCompletedCourses(courses);
+      const weekly = generateWeeklyData(timesheet, courses, selectedMonth, selectedYear);
+      setWeeklyData(weekly);
+      const employee = employees.find(emp => emp.id === selectedEmployee);
+      setCurrentEmployee(employee || null);
+      setSelectedWeekData(null);
     };
-
-    loadEmployeeData();
+    loadAnalytics();
   }, [selectedEmployee, selectedMonth, selectedYear, employees, generateWeeklyData]);
 
   useEffect(() => {
@@ -416,37 +259,29 @@ const AdminAnalytics = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const totalHours = Math.round(weeklyData.reduce((sum, week) => sum + (week.hours || 0), 0) * 100) / 100;
-  const totalCourses = weeklyData.reduce((sum, week) => sum + (week.coursesCompleted || 0), 0);
-  const avgWeeklyHours = weeklyData.length > 0 ? Math.round((totalHours / weeklyData.length) * 100) / 100 : 0;
+  const totalHours = Math.round(weeklyData.reduce((sum, week) => sum + week.hours, 0) * 100) / 100;
+  const totalCourses = weeklyData.reduce((sum, week) => sum + week.coursesCompleted, 0);
+  const avgWeeklyHours = Math.round((totalHours / 4) * 100) / 100;
 
   const handleExportPDF = async () => {
-    if (!selectedEmployee || !selectedMonth || !selectedYear || 
-        selectedEmployee === '' || selectedMonth === '' || selectedYear === '') {
+    if (!selectedEmployee || !selectedMonth || !selectedYear ||
+      selectedEmployee === '' || selectedMonth === '' || selectedYear === '') {
       alert('Please select an employee, month, and year before exporting.');
       return;
     }
-
     if (!contentRef.current) {
       alert('Content not ready for export. Please try again.');
       return;
     }
-
     setIsExporting(true);
-    
     try {
-      // Hide the controls section temporarily
       const controlsElement = document.querySelector('.export-controls') as HTMLElement;
       if (controlsElement) {
         controlsElement.style.display = 'none';
       }
-
-      // Wait a moment for the layout to adjust
       await new Promise(resolve => setTimeout(resolve, 100));
-
-      // Take screenshot of the entire content
       const canvas = await html2canvas(contentRef.current, {
-        scale: 2, // Higher quality
+        scale: 2,
         useCORS: true,
         allowTaint: true,
         backgroundColor: '#ffffff',
@@ -455,40 +290,24 @@ const AdminAnalytics = () => {
         scrollX: 0,
         scrollY: 0
       });
-
-      // Create PDF in landscape orientation
       const pdf = new jsPDF('l', 'mm', 'a4');
       const pdfWidth = pdf.internal.pageSize.getWidth();
       const pdfHeight = pdf.internal.pageSize.getHeight();
-      
-      // Calculate dimensions to fit the page
       const canvasWidth = canvas.width;
       const canvasHeight = canvas.height;
       const ratio = Math.min(pdfWidth / canvasWidth, pdfHeight / canvasHeight);
-      
       const imgWidth = canvasWidth * ratio;
       const imgHeight = canvasHeight * ratio;
-      
-      // Center the image on the page
       const x = (pdfWidth - imgWidth) / 2;
       const y = (pdfHeight - imgHeight) / 2;
-
-      // Convert canvas to image and add to PDF
       const imgData = canvas.toDataURL('image/png');
       pdf.addImage(imgData, 'PNG', x, y, imgWidth, imgHeight);
-
-      // Generate filename with employee details
       const employee = currentEmployee || employees.find(emp => emp.id === selectedEmployee);
       const fileName = `Analytics_${employee?.name.replace(/\s+/g, '_') || 'Employee'}_${selectedMonth}_${selectedYear}.pdf`;
-      
-      // Save the PDF
       pdf.save(fileName);
-
     } catch (error) {
-      console.error('Error generating PDF:', error);
       alert('Failed to generate PDF. Please try again.');
     } finally {
-      // Show the controls section again
       const controlsElement = document.querySelector('.export-controls') as HTMLElement;
       if (controlsElement) {
         controlsElement.style.display = 'block';
@@ -501,13 +320,9 @@ const AdminAnalytics = () => {
     if (data && data.activePayload && data.activePayload[0]) {
       const weekData = data.activePayload[0].payload;
       setIsUpdating(true);
-      
-      // Simulate loading delay
       setTimeout(() => {
         setSelectedWeekData(weekData);
         setIsUpdating(false);
-        
-        // Highlight selected bar
         const bars = document.querySelectorAll('.recharts-bar-rectangle');
         bars.forEach(bar => {
           bar.classList.remove('bar-selected');
@@ -520,14 +335,13 @@ const AdminAnalytics = () => {
   };
 
   const getPerformanceIndicator = (hours: number) => {
-    const validHours = hours || 0;
-    if (validHours > 42) {
+    if (hours > 42) {
       return {
         icon: <ChevronsUp className="w-5 h-5 text-green-600" />,
         text: 'Above Target',
         color: 'text-green-600'
       };
-    } else if (validHours > 38) {
+    } else if (hours > 38) {
       return {
         icon: <CheckCircle className="w-5 h-5 text-blue-600" />,
         text: 'On Target',
@@ -551,21 +365,18 @@ const AdminAnalytics = () => {
         <div className="flex items-center gap-3">
           <img src="/logos.png" alt="Logo" className="h-10 w-auto object-contain" />
           <div>
-            <p className="text-lg font-bold text-green-700 leading-non">EPICAL LAYOUTS PVT LTD</p>
+            <p className="text-lg font-bold text-green-700 leading-none">EPICAL LAYOUTS PVT LTD</p>
             <p className="text-base font-semibold text-muted-foreground">Performance Analytics</p>
           </div>
         </div>
-      
         <div className="flex items-center space-x-6">
           <span className="text-lg font-bold text-green-700">EMPWR</span>
-      
           <button
             onClick={() => navigate('/admin/notifications')}
             className="relative text-primary hover:text-primary/80"
           >
             <Bell className="h-5 w-5" />
           </button>
-      
           <div className="relative" ref={profileRef}>
             <button
               onClick={() => setIsProfileOpen(prev => !prev)}
@@ -573,7 +384,6 @@ const AdminAnalytics = () => {
             >
               <User className="w-5 h-5 text-primary" />
             </button>
-      
             {isProfileOpen && (
               <div className="absolute right-0 mt-2 w-44 bg-popover shadow-lg rounded-lg z-50 border border-border">
                 <button
@@ -589,7 +399,6 @@ const AdminAnalytics = () => {
               </div>
             )}
           </div>
-      
           <button
             onClick={() => navigate('/admin')}
             className="w-10 h-10 flex items-center justify-center text-primary hover:bg-accent rounded-full"
@@ -622,7 +431,6 @@ const AdminAnalytics = () => {
               </SelectContent>
             </Select>
           </div>
-
           {/* Month Selection */}
           <div className="flex items-center gap-3">
             <label className="text-sm font-semibold text-card-foreground min-w-fit">Month:</label>
@@ -639,7 +447,6 @@ const AdminAnalytics = () => {
               </SelectContent>
             </Select>
           </div>
-
           {/* Year Selection */}
           <div className="flex items-center gap-3">
             <label className="text-sm font-semibold text-card-foreground min-w-fit">Year:</label>
@@ -656,13 +463,12 @@ const AdminAnalytics = () => {
               </SelectContent>
             </Select>
           </div>
-
           {/* Export PDF Button */}
-          <Button 
+          <Button
             onClick={handleExportPDF}
-            disabled={!selectedEmployee || !selectedMonth || !selectedYear || 
-                     selectedEmployee === '' || selectedMonth === '' || selectedYear === '' || 
-                     isExporting || loading}
+            disabled={!selectedEmployee || !selectedMonth || !selectedYear ||
+              selectedEmployee === '' || selectedMonth === '' || selectedYear === '' ||
+              isExporting}
             className="gap-2 h-10 px-6 font-medium"
           >
             {isExporting ? (
@@ -705,7 +511,6 @@ const AdminAnalytics = () => {
                   )}
                 </div>
               </div>
-              
               {/* Key Metrics */}
               <div className="flex gap-6">
                 <div className="text-center px-4 py-2 bg-secondary rounded-lg border border-border">
@@ -713,23 +518,21 @@ const AdminAnalytics = () => {
                     <Clock className="h-4 w-4 text-primary" />
                     <span className="text-xs font-medium text-primary">TOTAL HOURS</span>
                   </div>
-                  <div className="text-2xl font-bold text-card-foreground">{totalHours || 0}</div>
+                  <div className="text-2xl font-bold text-card-foreground">{totalHours}</div>
                 </div>
-                
                 <div className="text-center px-4 py-2 bg-secondary rounded-lg border border-border">
                   <div className="flex items-center justify-center gap-1 mb-1">
                     <Award className="h-4 w-4 text-primary" />
                     <span className="text-xs font-medium text-primary">COURSES</span>
                   </div>
-                  <div className="text-2xl font-bold text-card-foreground">{totalCourses || 0}</div>
+                  <div className="text-2xl font-bold text-card-foreground">{totalCourses}</div>
                 </div>
-
                 <div className="text-center px-4 py-2 bg-secondary rounded-lg border border-border">
                   <div className="flex items-center justify-center gap-1 mb-1">
                     <TrendingUp className="h-4 w-4 text-primary" />
                     <span className="text-xs font-medium text-primary">AVG/WEEK</span>
                   </div>
-                  <div className="text-2xl font-bold text-card-foreground">{avgWeeklyHours || 0}h</div>
+                  <div className="text-2xl font-bold text-card-foreground">{avgWeeklyHours}h</div>
                 </div>
               </div>
             </div>
@@ -751,55 +554,55 @@ const AdminAnalytics = () => {
               </CardHeader>
               <CardContent className="pt-6">
                 <ResponsiveContainer width="100%" height={500}>
-                  <BarChart 
-                    data={weeklyData} 
+                  <BarChart
+                    data={weeklyData}
                     margin={{ top: 20, right: 60, left: 60, bottom: 20 }}
                     barCategoryGap="25%"
                     barGap={8}
                     onClick={handleBarClick}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
-                    <XAxis 
-                      dataKey="week" 
+                    <XAxis
+                      dataKey="week"
                       tick={{ fontSize: 12, fontWeight: 500, fill: 'hsl(var(--muted-foreground))' }}
                       tickLine={{ stroke: 'hsl(var(--border))' }}
                       axisLine={{ stroke: 'hsl(var(--border))' }}
                     />
-                    <YAxis 
+                    <YAxis
                       yAxisId="left"
                       orientation="left"
                       tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
                       tickLine={{ stroke: 'hsl(var(--border))' }}
                       axisLine={{ stroke: 'hsl(var(--border))' }}
-                      label={{ 
-                        value: 'Working Hours', 
-                        angle: -90, 
+                      label={{
+                        value: 'Working Hours',
+                        angle: -90,
                         position: 'insideLeft',
                         style: { textAnchor: 'middle', fill: 'hsl(var(--foreground))' }
                       }}
                     />
-                    <YAxis 
+                    <YAxis
                       yAxisId="right"
                       orientation="right"
                       tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
                       tickLine={{ stroke: 'hsl(var(--border))' }}
                       axisLine={{ stroke: 'hsl(var(--border))' }}
-                      label={{ 
-                        value: 'No of Courses', 
-                        angle: 90, 
+                      label={{
+                        value: 'No of Courses',
+                        angle: 90,
                         position: 'insideRight',
                         style: { textAnchor: 'middle', fill: 'hsl(var(--foreground))' }
                       }}
                     />
-                    <Legend 
+                    <Legend
                       wrapperStyle={{ paddingTop: '20px' }}
                       iconType="rect"
                       formatter={(value) => (
                         <span className="text-sm text-muted-foreground font-medium">{value}</span>
                       )}
                     />
-                    <Bar 
-                      dataKey="hours" 
+                    <Bar
+                      dataKey="hours"
                       name="Working Hours"
                       yAxisId="left"
                       fill={CHART_COLORS.workingHours}
@@ -808,15 +611,15 @@ const AdminAnalytics = () => {
                       cursor="pointer"
                     >
                       {weeklyData.map((entry, index) => (
-                        <Cell 
-                          key={`cell-${index}`} 
+                        <Cell
+                          key={`cell-${index}`}
                           name={entry.week}
                           className="transition-all duration-200 hover:opacity-80"
                         />
                       ))}
                     </Bar>
-                    <Bar 
-                      dataKey="coursesCompleted" 
+                    <Bar
+                      dataKey="coursesCompleted"
                       name="Courses Completed"
                       yAxisId="right"
                       fill={CHART_COLORS.courses}
@@ -825,8 +628,8 @@ const AdminAnalytics = () => {
                       cursor="pointer"
                     >
                       {weeklyData.map((entry, index) => (
-                        <Cell 
-                          key={`cell-${index}`} 
+                        <Cell
+                          key={`cell-${index}`}
                           name={entry.week}
                           className="transition-all duration-200 hover:opacity-80"
                         />
@@ -837,7 +640,6 @@ const AdminAnalytics = () => {
               </CardContent>
             </Card>
           </div>
-
           {/* Detailed Week View */}
           <div className="lg:col-span-1">
             <Card className="border border-border bg-card h-fit">
@@ -863,7 +665,7 @@ const AdminAnalytics = () => {
                         <span className="text-sm font-medium text-card-foreground">Working Hours</span>
                       </div>
                       <div className="flex items-end gap-2">
-                        <div className="text-2xl font-bold text-card-foreground">{selectedWeekData.hours || 0}</div>
+                        <div className="text-2xl font-bold text-card-foreground">{selectedWeekData.hours}</div>
                         <div className="text-xs text-muted-foreground mb-1">hours</div>
                       </div>
                       <div className="flex items-center gap-1 mt-2">
@@ -873,52 +675,50 @@ const AdminAnalytics = () => {
                         </span>
                       </div>
                       <div className="absolute top-4 right-4 flex items-center justify-center w-8 h-8 bg-white rounded-full shadow-sm border border-border">
-                        {(selectedWeekData.hours || 0) > 40 ? (
+                        {selectedWeekData.hours > 40 ? (
                           <ChevronsUp className="w-5 h-5 text-green-600" />
-                        ) : (selectedWeekData.hours || 0) === 40 ? (
+                        ) : selectedWeekData.hours === 40 ? (
                           <CheckCircle className="w-5 h-5 text-blue-600" />
                         ) : (
                           <ChevronsDown className="w-5 h-5 text-amber-600" />
                         )}
                       </div>
                     </div>
-                    
                     <div className="p-4 bg-secondary rounded-lg border border-border">
                       <div className="flex items-center gap-2 mb-2">
                         <div className="w-3 h-3 rounded-full" style={{ backgroundColor: CHART_COLORS.courses }}></div>
                         <span className="text-sm font-medium text-card-foreground">Courses Completed</span>
                       </div>
                       <div className="flex items-end gap-2">
-                        <div className="text-2xl font-bold text-card-foreground">{selectedWeekData.coursesCompleted || 0}</div>
+                        <div className="text-2xl font-bold text-card-foreground">{selectedWeekData.coursesCompleted}</div>
                         <div className="text-xs text-muted-foreground mb-1">courses</div>
                       </div>
                       <div className="text-xs text-muted-foreground mt-2">
-                        {(selectedWeekData.coursesCompleted || 0) > 1 ? 
-                          'Excellent learning progress!' : 
+                        {selectedWeekData.coursesCompleted > 1 ?
+                          'Excellent learning progress!' :
                           'Keep working on your courses'}
                       </div>
                     </div>
-
                     <div className="p-4 bg-secondary rounded-lg border border-border">
                       <h3 className="text-sm font-medium text-card-foreground mb-2">Weekly Summary</h3>
                       <ul className="space-y-2 text-xs text-muted-foreground">
                         <li className="flex items-start gap-2">
                           <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1"></div>
                           <span>
-                            {(selectedWeekData.hours || 0) > 42 ? 'Exceptional' : (selectedWeekData.hours || 0) > 38 ? 'Solid' : 'Below'} work hours
+                            {selectedWeekData.hours > 42 ? 'Exceptional' : selectedWeekData.hours > 38 ? 'Solid' : 'Below'} work hours
                           </span>
                         </li>
                         <li className="flex items-start gap-2">
                           <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1"></div>
                           <span>
-                            Completed {selectedWeekData.coursesCompleted || 0} training {(selectedWeekData.coursesCompleted || 0) === 1 ? 'course' : 'courses'}
+                            Completed {selectedWeekData.coursesCompleted} training {selectedWeekData.coursesCompleted === 1 ? 'course' : 'courses'}
                           </span>
                         </li>
                         <li className="flex items-start gap-2">
                           <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1"></div>
                           <span>
-                            {(selectedWeekData.hours || 0) > 40 && (selectedWeekData.coursesCompleted || 0) > 1 ? 
-                              'Outstanding performance this week!' : 
+                            {selectedWeekData.hours > 40 && selectedWeekData.coursesCompleted > 1 ?
+                              'Outstanding performance this week!' :
                               'Focus on time management next week'}
                           </span>
                         </li>
@@ -938,8 +738,6 @@ const AdminAnalytics = () => {
           </div>
         </div>
       </div>
-
-      {/* Add custom styles for selected bars */}
       <style>{`
         .recharts-bar-rectangle.bar-selected {
           animation: pulse 1.5s ease-in-out 2;

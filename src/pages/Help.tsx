@@ -12,10 +12,15 @@ import Ticket from './Ticket'; // ✅ Adjust path if needed
 import { Button } from '@/components/ui/button';
 import { Home, Bell, User, UserCircle } from 'lucide-react';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 const Help = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [isProfileOpen, setIsProfileOpen] = useState(false);

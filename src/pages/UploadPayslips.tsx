@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, User, UserCircle, Home, X } from 'lucide-react';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbybouMUQgNP-l6e7QPjM4fppSZ7nwzCaMFameWAzjJYgOE09kYqUzlVQUPYQ9DlWI-r5w/exec";
 import { Dialog } from '@headlessui/react';
@@ -174,8 +175,13 @@ function formatDateTime(isoString: string) {
 }
 
 const UploadPayslips = () => {
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   type DocumentRequest = {
@@ -352,25 +358,36 @@ const UploadPayslips = () => {
                 docName: selectedRequest.docName,
                 link: uploadData.link || uploadData.downloadLink || ''
               });
-              
+
+              // Decrement DOCUMENT count in ADMIN_COUNT
+              fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'decrement',
+                  sheetId: '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w',
+                  type: 'DOCUMENT'
+                })
+              });
+
               // Immediately add to approved documents list (at the beginning for reverse order)
               const approvedRequest = { ...selectedRequest, status: 'Approved' };
               setApprovedDocuments((prev) => [approvedRequest, ...prev]);
-              
+
               // Remove from pending requests
               setDocumentRequests((prev) => prev.filter((r) => r.id !== selectedRequest.id));
               setSelectedRequest(null);
               setSelectedFile(null);
-              
+
               alert(`✅ Document uploaded and approved for ${selectedRequest.empName}`);
-              
+
               // Refresh data to update approved documents (as backup)
               setTimeout(() => {
                 makeRequest({ action: 'getAllEmployeesPendingDocs' }, (refreshData) => {
                   console.log('Refresh data response:', refreshData);
                   if (refreshData && refreshData.data) {
                     const requestsArr = Array.isArray(refreshData.data) ? refreshData.data : [];
-                    
+
                     // Filter and map approved requests
                     const approvedRequests = requestsArr
                       .filter((r: any) => r.status && r.status.toLowerCase() === 'approved')
@@ -385,7 +402,7 @@ const UploadPayslips = () => {
                         sheetId: r.sheetId
                       }))
                       .reverse(); // Show latest approved requests first
-                    
+
                     console.log('Refreshed approved documents:', approvedRequests.length);
                     setApprovedDocuments(approvedRequests);
                   }

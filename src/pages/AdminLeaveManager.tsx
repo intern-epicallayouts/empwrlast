@@ -1,3 +1,29 @@
+function jsonpRequest(url: string) {
+  console.log("📡 JSONP Request started:", url);
+
+  return new Promise((resolve, reject) => {
+    const cbName = `cb_${Date.now()}`;
+    
+
+    (window as any)[cbName] = (data: any) => {
+      delete (window as any)[cbName];
+      document.body.removeChild(script);
+      resolve(data);
+    };
+
+    const script = document.createElement("script");
+    script.src = `${url}&callback=${cbName}`;
+    
+
+    script.onerror = (err) => {
+
+      reject(err);
+    };
+
+    document.body.appendChild(script);
+    
+  });
+}
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
@@ -5,11 +31,17 @@ import { Button } from '@/components/ui/button';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
 import { Home, Bell, User, UserCircle, Pencil, Trash2 } from 'lucide-react';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 
 const AdminLeaveManager = () => {
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const [leaveRequests, setLeaveRequests] = useState<any[]>([]);
@@ -32,7 +64,7 @@ const AdminLeaveManager = () => {
 
   const SHEETS_API =
     'https://script.google.com/macros/s/AKfycbzjcXK9olWAHt1y9LCR4h63q9TzRttOHStTCq9wVAbwRSJWyfRpib1Wa-gnayKaMZIG/exec';
-
+  
   useEffect(() => {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -102,6 +134,33 @@ const AdminLeaveManager = () => {
       .finally(() => setIsLoadingLeaveHistory(false));
   };
 
+  const Notify="https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec";
+
+  const triggerNotification = async ({
+  role,
+  requestType,
+  empId,
+  action = "unseen",
+}) => {
+  try {
+    const params = new URLSearchParams({
+      role,
+      actionType: "autoadd",
+      requestType,
+      empId,
+      date: new Date().toLocaleString(),
+      action,
+    });
+
+    const notifUrl = `${Notify}?${params.toString()}`;
+    const data = await jsonpRequest(notifUrl);
+
+    console.log("📢 Notification triggered:", data);
+  } catch (err) {
+    console.error("Failed to trigger notification:", err);
+  }
+};
+
   const handleLeaveAction = async (req: any, status: string) => {
     const payload = {
       action: 'updateLeaveStatus',
@@ -135,6 +194,19 @@ const AdminLeaveManager = () => {
       if (response.ok && data.message?.toLowerCase().includes('success')) {
         alert('Leave status updated!');
         setLeaveRequests(prev => prev.filter(lr => lr.Timestamp !== req.Timestamp || lr.SHEETID !== req.SHEETID));
+
+        // Decrement LEAVE count in ADMIN_COUNT if approved
+        if (status.toLowerCase() === 'approved') {
+          fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'decrement',
+              sheetId: '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w',
+              type: 'LEAVE'
+            })
+          });
+        }
       } else {
         alert('Update failed: ' + text);
       }

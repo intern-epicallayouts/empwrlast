@@ -14,6 +14,7 @@ import {
 import styles from './Timesheet.module.css';
 import {  Bell, Home, User, UserCircle } from 'lucide-react';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 
 const COLORS = [
@@ -196,9 +197,13 @@ export default function Timesheet() {
   const [addEntryStartTime, setAddEntryStartTime] = useState('');
   const [addEntryEndTime, setAddEntryEndTime] = useState('');
 
-  if (!localStorage.getItem('userEmail')) {
-    return <RequireLogin />;
-  }
+  // Profile dropdown state
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
+
+  // Track last checked-out task to prevent auto-restoration
+  const lastCheckedOutTaskRef = useRef<{ project: string; start: string; timestamp: number } | null>(null);
+  const isCheckingOutRef = useRef(false);
 
   // Debug function to check and set spreadsheetId if needed
   const ensureSpreadsheetId = () => {
@@ -413,35 +418,71 @@ export default function Timesheet() {
             
             // Check for running tasks (entries with empty end time) and restore timer state
             // But only if we're not in the middle of a checkout process
-            if (!isCheckingOut) {
+            if (!isCheckingOut && !isCheckingOutRef.current) {
               const today = new Date().toISOString().split('T')[0];
               const todayEntries = filteredLogs[today] || [];
               const runningEntry = todayEntries.find(entry => 
                 !entry.end || entry.end === '' || entry.end === null
               );
               
+              console.log('Timer restoration check:', { 
+                isCheckingOut, 
+                isCheckingOutRef: isCheckingOutRef.current,
+                todayEntries: todayEntries.length, 
+                runningEntry,
+                currentTimerRunning: timerRunning,
+                lastCheckedOutTask: lastCheckedOutTaskRef.current
+              });
+              
               if (runningEntry) {
-                console.log('Found running task from backend:', runningEntry);
-                
-                // Restore timer state
-                setTimerRunning(true);
-                setTimerPaused(false);
-                setCurrentTask({
-                  project: runningEntry.project,
-                  task: runningEntry.task,
-                  start: runningEntry.start,
-                  end: null
+                console.log('⚠️ Found running task from backend - checking if it was just checked out');
+                console.log('Current states before potential restoration:', {
+                  timerRunning,
+                  currentTask: currentTask?.project || 'none',
+                  isCheckingOut
                 });
-                setServerStartTime(runningEntry.start);
-                setProject(runningEntry.project);
-                setTask(runningEntry.task);
                 
-                console.log('Restored running task state after refresh');
+                // Check if this is the same task we just checked out recently (within last 30 seconds)
+                const isRecentlyCheckedOut = lastCheckedOutTaskRef.current &&
+                  lastCheckedOutTaskRef.current.project === runningEntry.project &&
+                  lastCheckedOutTaskRef.current.start === runningEntry.start &&
+                  (Date.now() - lastCheckedOutTaskRef.current.timestamp) < 30000; // 30 seconds
+                
+                if (isRecentlyCheckedOut) {
+                  console.log('🛑 BLOCKING: This task was just checked out, preventing restoration:', {
+                    checkedOutTask: lastCheckedOutTaskRef.current,
+                    runningEntry,
+                    timeSinceCheckout: Date.now() - lastCheckedOutTaskRef.current.timestamp
+                  });
+                  return; // Exit early to prevent restoration
+                }
+                
+                // Only restore if we're not in a checkout state and timer isn't already running
+                if (!timerRunning && !currentTask) {
+                  console.log('✅ Restoring running task from backend:', runningEntry);
+                  
+                  // Restore timer state
+                  setTimerRunning(true);
+                  setTimerPaused(false);
+                  setCurrentTask({
+                    project: runningEntry.project,
+                    task: runningEntry.task,
+                    start: runningEntry.start,
+                    end: null
+                  });
+                  setServerStartTime(runningEntry.start);
+                  setProject(runningEntry.project);
+                  setTask(runningEntry.task);
+                  
+                  console.log('Restored running task state after refresh');
+                } else {
+                  console.log('🛑 Skipping timer restoration - already have local state or in checkout');
+                }
               } else {
                 console.log('No running task found in today\'s entries');
               }
             } else {
-              console.log('Checkout in progress - skipping running task restoration');
+              console.log('🛑 Checkout in progress - skipping running task restoration completely');
             }
           } else {
             console.log('No logs in response, setting empty logs');
@@ -472,7 +513,7 @@ export default function Timesheet() {
     } finally {
       setLoading(false);
     }
-  }, [fetchTimesheetData, isCheckingOut]);
+  }, [fetchTimesheetData, isCheckingOut, timerRunning, currentTask]);
 
   // Fetch active projects from Apps Script (AdminProject URL)
   useEffect(() => {
@@ -481,11 +522,13 @@ export default function Timesheet() {
         const url = `${PROJECTS_URL}?action=list`;
         const res = await fetch(url);
         const data = await res.json();
-        // Only include projects with status 'Active'
-        const active = Array.isArray(data)
-          ? data.filter((p: { status: string }) => p.status === 'Active').map((p: { name: string }) => p.name)
+        console.log('FFFFFFFF:', data);
+        // Only include projects with status 'Active' and access === 'Public'
+        const publicActive = Array.isArray(data)
+          ? data.filter((p: { status: string; access: string }) => p.status === 'Active' && p.access === 'Public')
+            .map((p: { name: string }) => p.name)
           : [];
-        setActiveProjects(active);
+        setActiveProjects(publicActive);
       } catch (err) {
         setActiveProjects([]);
       }
@@ -503,30 +546,36 @@ export default function Timesheet() {
 
   useEffect(() => {
     let timer: NodeJS.Timeout;
-    if (timerRunning && !timerPaused) {
-      timer = setInterval(() => setElapsed(prev => prev + 1), 1000);
+    // Only run timer if we're actually supposed to be running and not in checkout process
+    if (timerRunning && !timerPaused && !isCheckingOut) {
+      timer = setInterval(() => {
+        setElapsed(prev => prev + 1);
+        console.log('⏱️ Timer tick - elapsed:', elapsed + 1, 'running:', timerRunning, 'checkout:', isCheckingOut);
+      }, 1000);
+    } else {
+      console.log('⏹️ Timer stopped - running:', timerRunning, 'paused:', timerPaused, 'checkout:', isCheckingOut);
     }
-    return () => clearInterval(timer);
-  }, [timerRunning, timerPaused]);
+    return () => {
+      if (timer) {
+        clearInterval(timer);
+        console.log('🧹 Timer interval cleared');
+      }
+    };
+  }, [timerRunning, timerPaused, isCheckingOut, elapsed]);
 
   // Timer to refresh running task heights in real-time
   useEffect(() => {
     let refreshTimer: NodeJS.Timeout;
-    // Check if there are any running tasks
-    const hasRunningTasks = Object.values(logs).some(dayLogs => 
-      dayLogs.some(entry => !entry.end || entry.end === '')
-    ) || timerRunning;
-    if (hasRunningTasks) {
-      refreshTimer = setInterval(() => {
-        setRefreshTrigger(prev => prev + 1);
-      }, 30000); // Update every 30 seconds to keep heights current
-    }
+    // Always refresh every 5 seconds to ensure UI stays in sync
+    refreshTimer = setInterval(() => {
+      setRefreshTrigger(prev => prev + 1);
+      console.log('🔄 5-second refresh triggered, current timer state:', { timerRunning, currentTask: currentTask?.project || 'none' });
+    }, 5000); // Update every 5 seconds for immediate UI responsiveness
     return () => clearInterval(refreshTimer);
-  }, [logs, timerRunning]);
+  }, [logs, timerRunning, currentTask]);
 
   // Timer to check at 21:00 if user is checked in but not checked out, and send reminder email
   useEffect(() => {
-    let reminderTimer: NodeJS.Timeout;
     function checkAndSendReminder() {
       if (timerRunning && currentTask) {
         const now = new Date();
@@ -547,23 +596,20 @@ export default function Timesheet() {
       }
     }
     // Check every minute
-    reminderTimer = setInterval(checkAndSendReminder, 60000);
-    return () => clearInterval(reminderTimer);
+    const timer = setInterval(checkAndSendReminder, 60000);
+    return () => clearInterval(timer);
   }, [timerRunning, currentTask]);
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
-const profileRef = useRef<HTMLDivElement>(null);
 
-// Close dropdown when clicking outside
-useEffect(() => {
-  function handleClickOutside(event: MouseEvent) {
-    if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
-      setIsProfileOpen(false);
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+        setIsProfileOpen(false);
+      }
     }
-  }
-  document.addEventListener("mousedown", handleClickOutside);
-  return () => document.removeEventListener("mousedown", handleClickOutside);
-}, []);
-
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [setIsProfileOpen]);
 
   // Dynamic grid columns based on available days and filter
   useEffect(() => {
@@ -610,6 +656,23 @@ useEffect(() => {
       }
     }
   }, [days, filterStartDate, availableDates, allDates]);
+
+  // Force UI re-render when timer state changes (especially after checkout)
+  useEffect(() => {
+    console.log('Timer state changed:', { 
+      timerRunning, 
+      currentTask: currentTask?.project || 'none',
+      showCheckoutModal 
+    });
+  }, [timerRunning, currentTask, showCheckoutModal]);
+
+  if (!localStorage.getItem('userEmail')) {
+    return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
+  }
 
   const submitToGoogleScript = async (data: Record<string, string>) => {
     console.log('Submitting to Google Apps Script:', data);
@@ -856,7 +919,10 @@ useEffect(() => {
   };
 
   const handleSubmit = async () => {
-    if (!startTime || !currentTask) return;
+    if (!startTime || !currentTask || !timerRunning) {
+      console.log('handleSubmit: No active task to submit');
+      return;
+    }
     
     try {
       setLoading(true);
@@ -890,9 +956,13 @@ useEffect(() => {
 
       // Update local state optimistically
       setTimerRunning(false);
+      setTimerPaused(false);
+      setElapsed(0);
+      setPausedTime(0);
       setProject('');
       setTask('');
       setBreaks('');
+      setServerStartTime('');
       
       // Update local logs
       const today = new Date().toISOString().split('T')[0];
@@ -932,7 +1002,11 @@ useEffect(() => {
   };
 
   const handleStop = async () => {
-    if (!currentTask || !timerRunning) return;
+    // Additional safeguards to prevent checkout modal from showing when no task is running
+    if (!currentTask || !timerRunning || showCheckoutModal) {
+      console.log('handleStop: No active task or already showing checkout modal');
+      return;
+    }
     
     // Initialize the checkout modal with current task details
     setCheckoutTaskEdit(currentTask.task || '');
@@ -940,11 +1014,16 @@ useEffect(() => {
   };
 
   const handleConfirmCheckout = async () => {
-    if (!currentTask || !timerRunning) return;
+    // Additional safeguards to prevent multiple checkout attempts
+    if (!currentTask || !timerRunning || !showCheckoutModal) {
+      console.log('handleConfirmCheckout: Invalid state for checkout');
+      return;
+    }
     
     try {
       setLoading(true);
       setIsCheckingOut(true); // Set checkout flag to prevent timer restoration
+      isCheckingOutRef.current = true; // Also set ref for immediate access
       
       const userEmail = localStorage.getItem('userEmail');
       const empId = localStorage.getItem('userId');
@@ -959,6 +1038,16 @@ useEffect(() => {
       
       console.log('Checkout data:', { userEmail, empId, endTimeStr, updatedTask: checkoutTaskEdit });
       
+      // Record the task being checked out BEFORE submitting
+      if (currentTask) {
+        lastCheckedOutTaskRef.current = {
+          project: currentTask.project,
+          start: currentTask.start,
+          timestamp: Date.now()
+        };
+        console.log('🔒 RECORDED: Last checked out task for blocking restoration:', lastCheckedOutTaskRef.current);
+      }
+      
       // Submit checkout to Google Apps Script with updated task
       submitToGoogleScript({
         action: 'checkout',
@@ -968,44 +1057,105 @@ useEffect(() => {
         updatedTask: checkoutTaskEdit // Include the updated task description
       });
 
-      // Reset all timer states immediately
+      // IMMEDIATELY reset all timer states - use flushSync to force synchronous updates
+      console.log('🛑 CHECKOUT: Starting immediate state reset');
+      
+      // Reset timer states with explicit logging
       setTimerRunning(false);
+      console.log('🛑 Set timerRunning = false');
+      
       setTimerPaused(false);
+      console.log('🛑 Set timerPaused = false');
+      
       setElapsed(0);
+      console.log('🛑 Set elapsed = 0');
+      
       setPausedTime(0);
       setProject('');
       setTask('');
       setBreaks('');
       setServerStartTime('');
-      setCurrentTask(null);
       setShowCheckoutModal(false);
       setCheckoutTaskEdit('');
       
-      // Update local logs with updated task
+      // Store current task reference before clearing it
+      const taskToUpdate = currentTask;
+      setCurrentTask(null);
+      console.log('🛑 Set currentTask = null');
+      
+      console.log('🛑 CHECKOUT: All timer states reset immediately, task to update:', taskToUpdate);
+      
+      // Update local logs with updated task IMMEDIATELY
       const today = new Date().toISOString().split('T')[0];
-      setLogs(prev => ({
-        ...prev,
-        [today]: (prev[today] || []).map(entry => 
-          entry.start === currentTask.start && !entry.end 
-            ? { ...entry, end: endTimeStr, task: checkoutTaskEdit }
-            : entry
-        )
-      }));
+      setLogs(prev => {
+        const updatedLogs = {
+          ...prev,
+          [today]: (prev[today] || []).map(entry => 
+            entry.start === taskToUpdate.start && (!entry.end || entry.end === '' || entry.end === null)
+              ? { ...entry, end: endTimeStr, task: checkoutTaskEdit }
+              : entry
+          )
+        };
+        console.log('Immediately updated logs after checkout:', updatedLogs);
+        return updatedLogs;
+      });
       
       console.log('Task stopped and submitted to Google Script with updated task');
       
-      // Reload timesheet data immediately to show the updated task
+      // FORCE IMMEDIATE RE-RENDERS - Multiple strategies
+      console.log('🔄 Forcing immediate UI refresh with multiple triggers');
+      
+      // Strategy 1: Immediate refresh trigger
+      setRefreshTrigger(prev => prev + 1);
+      
+      // Strategy 2: Force multiple micro-tasks to ensure state propagation
+      setTimeout(() => {
+        console.log('🔄 Micro-task 1: Double-checking state after checkout');
+        setTimerRunning(false);
+        setCurrentTask(null);
+        setRefreshTrigger(prev => prev + 1);
+      }, 0);
+      
+      setTimeout(() => {
+        console.log('🔄 Micro-task 2: Triple state reset');
+        setTimerRunning(false);
+        setCurrentTask(null);
+        setElapsed(0);
+        setRefreshTrigger(prev => prev + 1);
+      }, 1);
+      
+      setTimeout(() => {
+        console.log('🔄 Micro-task 3: Final state verification');
+        console.log('Final checkout state check:', {
+          timerRunning: false,
+          currentTask: null,
+          showCheckoutModal: false,
+          elapsed: 0
+        });
+        setRefreshTrigger(prev => prev + 1);
+      }, 2);
+      
+      // Reload timesheet data to sync with backend
       setTimeout(() => {
         loadTimesheetData();
-        // Reset checkout flag after data is loaded
+        // Keep checkout flag active for 15 seconds to prevent timer restoration
         setTimeout(() => {
+          console.log('🔓 Checkout protection period ended - allowing timer restoration');
           setIsCheckingOut(false);
-        }, 500);
+          isCheckingOutRef.current = false;
+          // Clear the last checked out task after 30 seconds total
+          setTimeout(() => {
+            console.log('🗑️ Clearing last checked out task record');
+            lastCheckedOutTaskRef.current = null;
+          }, 15000); // Clear after additional 15 seconds (30 seconds total)
+        }, 15000); // Extended protection to 15 seconds
       }, 500); // Reduced delay to make updates appear faster
     } catch (error) {
       console.error('Error stopping task:', error);
       alert('Error stopping task');
       setIsCheckingOut(false); // Reset flag on error
+      isCheckingOutRef.current = false; // Reset ref on error
+      // Don't close the modal on error so user can retry
     } finally {
       setLoading(false);
     }
@@ -1223,7 +1373,10 @@ useEffect(() => {
       <main className={`max-w-[95%] mx-auto py-4 px-4 ${(showCheckIn || showAddEntry) ? 'blur-sm pointer-events-none select-none' : ''}`}>
         <div className="flex flex-col gap-4">
           {/* Checkin - Top Section */}
-          <Card className={`shadow-md border bg-white ${styles.runningTaskCard} flex flex-col flex-shrink-0`}>
+          <Card 
+            key={`checkin-${timerRunning}-${currentTask?.start || 'none'}`}
+            className={`shadow-md border bg-white ${styles.runningTaskCard} flex flex-col flex-shrink-0`}
+          >
             <CardHeader className="flex-shrink-0 flex flex-row items-center justify-between">
               <CardTitle>Check-In</CardTitle>
               <div className="flex items-center gap-2">
@@ -1240,7 +1393,15 @@ useEffect(() => {
               </div>
             </CardHeader>
             <CardContent className={styles.checkinContent}>
-              {timerRunning && currentTask ? (
+              {(() => {
+                // Debug the render conditions
+                console.log('Render check:', { 
+                  timerRunning, 
+                  currentTask: currentTask ? `${currentTask.project}-${currentTask.start}` : null,
+                  showCheckoutModal 
+                });
+                return timerRunning && currentTask;
+              })() ? (
                 <div className={styles.checkinHorizontalBlock}>
                   <div className={styles.checkinInfoSection}>
                     <div className={styles.checkinField}>
@@ -1266,7 +1427,7 @@ useEffect(() => {
                       onClick={handleStop}
                       size="sm"
                       className="bg-red-600 text-white hover:bg-red-700"
-                      disabled={loading}
+                      disabled={loading || !timerRunning || !currentTask}
                     >
                       Check Out
                     </Button>
@@ -1357,7 +1518,14 @@ useEffect(() => {
                       entries.map((entry, i) => {
                         // Handle both completed and running entries
                         const hasEnd = entry.end && entry.end !== null && entry.end !== '';
-                        const isRunning = !hasEnd;
+                        
+                        // More robust check: only consider an entry "running" if there's actually a timer running
+                        // and this entry matches the current task
+                        const isActuallyRunning = !hasEnd && 
+                                                  timerRunning && 
+                                                  currentTask && 
+                                                  currentTask.start === entry.start &&
+                                                  currentTask.project === entry.project;
                         
                         const entryData = {
                           id: `${date}-${entry.start}-${i}`,
@@ -1366,7 +1534,7 @@ useEffect(() => {
                           task: entry.task,
                           startTime: entry.start.slice(0, 5),
                           endTime: hasEnd ? entry.end?.slice(0, 5) || '' : new Date().toTimeString().slice(0, 5),
-                          isRunning
+                          isRunning: isActuallyRunning
                         };
                         
                         // Find column position
@@ -1375,7 +1543,7 @@ useEffect(() => {
                         
                         // Calculate positioning
                         const topOffset = getTopOffset(entryData.startTime);
-                        const entryHeight = isRunning 
+                        const entryHeight = entryData.isRunning 
                           ? getRunningHeight(entryData.startTime) 
                           : getHeight(entryData.startTime, entryData.endTime);
                         
@@ -1384,20 +1552,21 @@ useEffect(() => {
                         const leftPosition = `calc(100px + ${col} * ${columnWidth} + 4px)`;
                         const entryWidth = `calc(${columnWidth} - 8px)`;
                         
-                        const isCurrentTask = timerRunning && currentTask?.project === entryData.project && currentTask?.start === entryData.startTime + ':00';
+                        // More robust check for current running task
+                        const isCurrentTask = entryData.isRunning;
                         const isExpanded = expandedEntries.has(entryData.id);
                         const shouldShowToggle = entryHeight < 50; // Show dropdown for small entries
                         
                         return (
                           <div
                             key={entryData.id}
-                            className={`${styles.timesheetEntryFloat} ${(isCurrentTask || entryData.isRunning) ? styles.running : ''} ${isExpanded ? styles.expanded : ''}`}
+                            className={`${styles.timesheetEntryFloat} ${isCurrentTask ? styles.running : ''} ${isExpanded ? styles.expanded : ''}`}
                             style={{
                               top: `${topOffset}px`,
                               height: `${entryHeight}px`,
                               left: leftPosition,
                               width: entryWidth,
-                              backgroundColor: (isCurrentTask || entryData.isRunning) ? '#dc2626' : getProjectColor(entryData.project)
+                              backgroundColor: isCurrentTask ? '#dc2626' : getProjectColor(entryData.project)
                             }}
                             onClick={(e) => {
                               if (shouldShowToggle) {
@@ -1524,7 +1693,7 @@ useEffect(() => {
         </div>
       )}
 
-      {showCheckoutModal && (
+      {showCheckoutModal && currentTask && timerRunning && (
         <div className="fixed inset-0 flex items-center justify-center z-50 bg-black bg-opacity-40">
           <Card className="w-[400px] shadow-xl border border-red-300 bg-white z-50">
             <CardHeader><CardTitle>Complete Task</CardTitle></CardHeader>
@@ -1569,6 +1738,8 @@ useEffect(() => {
                   onClick={() => {
                     setShowCheckoutModal(false);
                     setCheckoutTaskEdit('');
+                    // Reset any other checkout-related state
+                    setIsCheckingOut(false);
                   }}
                   className="flex-1"
                   disabled={loading}

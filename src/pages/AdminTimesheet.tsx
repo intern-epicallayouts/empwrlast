@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import styles from './AdminTimesheet.module.css';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 import {
   Clock,
@@ -92,8 +93,13 @@ const AdminTimesheet: React.FC = () => {
   const [calendarYear, setCalendarYear] = useState<number>(new Date().getFullYear());
 
   // Early return after all hooks are declared
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   // CSV Download Handler
   const handleDownloadCSV = () => {

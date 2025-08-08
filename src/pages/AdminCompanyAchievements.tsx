@@ -1,342 +1,252 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Pencil, Trash2, Plus, Upload, ImageIcon } from 'lucide-react';
+import React, { useState, useEffect, useRef, ReactNode } from 'react';
+import { Pencil, Trash2, Plus, Bell, User, UserCircle, Home } from 'lucide-react';
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Home, Bell, User, UserCircle, PlusCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import RequireLogin from '@/components/ui/RequireLogin';
-
-
+import NotAuthorized from './NotAuthorized';
 interface Achievement {
+  text: ReactNode;
+  no: number;
   title: string;
-  text: string;
-  imageUrl: string;
-  file?: File;      
-  fileId?: string;  
-  imageId?: string; // Backend returns imageId instead of fileId
-  localImageUrl?: string; // For storing downloaded/cached image
+  description: string;
+  link: string;
+  imageUrl?: string;
+  imageId?: string;
 }
 
-const WEB_APP_URL =
-  "https://script.google.com/macros/s/AKfycby7ynXemptXbQ_oql8y6XQaducd2jOYqPJDyKYB1aGMMIZ8tXxMnXdAlHKier8FRH338A/exec";
-
+const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwy0J3aWf94tJWwhvaBqBqo1osiHAQAhX-qwcRAQuBq6vYWQvMgLf3e2V-QK-P0JbM2/exec';
 
 const AdminCompanyAchievements = () => {
-  if (!localStorage.getItem('userEmail')) {
+  if (!localStorage.getItem('userEmail')) return <RequireLogin />;
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
   }
-  
-  const [coverTitle, setCoverTitle] = useState('Our Company Achievements');
-  const [coverText, setCoverText] = useState(
-    'Celebrating milestones, innovation, and excellence that define our journey towards success.'
-  );
-  const [coverImage, setCoverImage] = useState("/adminHeroImage.jpg");
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [coverEditOpen, setCoverEditOpen] = useState(false);
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
+  }
+
+  const [achievements, setAchievements] = useState<Achievement[]>([]);
+  const [newAchievement, setNewAchievement] = useState({ title: '', text: '', imageUrl: '', file: null as File | null });
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [coverTitle, setCoverTitle] = useState("Celebrating Our Wins");
+  const [coverText, setCoverText] = useState("A journey of dedication, passion, and purpose.");
+  const [coverImage, setCoverImage] = useState("/cover_default.jpg");
+  const [coverEditOpen, setCoverEditOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const [thumbnailUrl, setThumbnailUrl] = useState<string>('');
+  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
 
 
-  const [newAchievement, setNewAchievement] = useState<Achievement>({ title: '', text: '', imageUrl: '' });
-  const [achievements, setAchievements] = useState<Achievement[]>([]);
-
-  // Upload achievement function
-  async function uploadAchievement(payload: {
-    title: string;
-    text: string;
-    file?: File;
-    row?: number;
-    imageId?: string;
-  }) {
-    const body: any = {
-      title: payload.title,
-      text: payload.text,
-    };
-    if (payload.file) {
-      const fr = new FileReader();
-      fr.readAsDataURL(payload.file);
-      await new Promise(res => { fr.onload = res; });
-      const base64 = (fr.result as string).split(',')[1];
-      body.imageBase64 = base64;
-      body.imageType = payload.file.type;
-      body.imageName = payload.file.name;
-    }
-    if (payload.row && payload.imageId) {
-      body.action = 'update';
-      body.row = payload.row;
-      body.imageId = payload.imageId;
-    }
-    const resp = await fetch(WEB_APP_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(body),
-    });
-    const data = await resp.json();
-    
-    // Return the structure that matches backend response
-    return {
-      fileUrl: data.fileUrl,
-      imageId: data.fileId, // Backend returns imageId as fileId
-      status: data.status
-    };
-  }
-
-
-  React.useEffect(() => {
-        function handleClickOutside(event: MouseEvent) {
-          if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
-            setIsProfileOpen(false);
-          }
-        }
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => document.removeEventListener("mousedown", handleClickOutside);
-      }, []);
-
-  // Cleanup blob URLs when component unmounts
+  // Fetch achievements and decode images
   useEffect(() => {
-    return () => {
-      achievements.forEach(achievement => {
-        if (achievement.imageUrl && achievement.imageUrl.startsWith('blob:')) {
-          URL.revokeObjectURL(achievement.imageUrl);
+    const fetchAchievements = async () => {
+      try {
+        const res = await fetch(`${WEB_APP_URL}?action=getAllAchievements`);
+        const data: Achievement[] = await res.json();
+
+        const updated = await Promise.all(data.map(async (item) => {
+        const fileIdMatch = item.link.match(/\/d\/([^/]+)/);
+        const fileId = fileIdMatch ? fileIdMatch[1] : null;
+        if (!fileId) return { ...item, imageUrl: '', text: item.description };
+
+        try {
+          const res = await fetch(`${WEB_APP_URL}?action=getImage&id=${fileId}`);
+          const base64 = await res.text();
+          return {
+            ...item,
+            imageUrl: `data:image/png;base64,${base64}`,
+            imageId: fileId,
+            text: item.description, // ✅ MAPPING HERE
+          };
+        } catch {
+          return { ...item, imageUrl: '', imageId: fileId, text: item.description };
         }
+      }));
+
+
+        setAchievements(updated);
+      } catch (err) {
+        console.error("Failed to fetch achievements:", err);
+      }
+    };
+
+    fetchAchievements();
+  }, []);
+
+  // Upload new achievement
+  const uploadAchievement = async ({ title, text, file }: { title: string, text: string, file: File }) => {
+    const reader = new FileReader();
+    return new Promise((resolve, reject) => {
+      reader.onload = async () => {
+        const base64 = (reader.result as string).split(',')[1];
+        try {
+          const res = await fetch(WEB_APP_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'uploadAchievement',
+              title,
+              description: text,
+              fileName: file.name,
+              fileBase64: base64,
+            }),
+          });
+          const result = await res.json();
+          resolve(result);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // Delete achievement
+  const deleteAchievement = async (link: string, index: number) => {
+    if (!window.confirm("Are you sure you want to delete this achievement?")) return;
+    try {
+      await fetch(WEB_APP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'deleteAchievement', link }),
       });
-    };
-  }, [achievements]);
-
-  // Function to fix file sharing permissions for problematic images
-  const fixImageSharing = async (imageId: string): Promise<string | null> => {
-    try {
-      const response = await fetch(`${WEB_APP_URL}?action=fixSharing&fileId=${imageId}`);
-      const data = await response.json();
-      if (data.status === 'success') {
-        console.log(`Fixed sharing for file ${imageId}`);
-        return data.newUrl || `https://lh3.googleusercontent.com/d/${imageId}=w800`;
-      }
-    } catch (error) {
-      console.error('Error fixing file sharing:', error);
+      setAchievements(prev => prev.filter((_, i) => i !== index));
+    } catch (err) {
+      console.error("Delete failed:", err);
     }
-    return null;
   };
 
-  useEffect(() => {
-  async function fetchAchievements() {
-    try {
-      const resp = await fetch(`${WEB_APP_URL}?action=fetch`);
-      const data = await resp.json();
-      
-      console.log('Raw achievements data:', data);
-      
-      if (data.status === 'success' && data.achievements) {
-        // Always download images as blobs from backend, with fallback to Google Drive URLs
-        const processedAchievements = await Promise.all(
-          data.achievements.map(async (achievement: any) => {
-            let imageUrl = '';
-            if (achievement.imageId) {
-              try {
-                // First try to get image as blob from backend
-                const imgResp = await fetch(`${WEB_APP_URL}?action=getImage&fileId=${achievement.imageId}`);
-                if (imgResp.ok) {
-                  const blob = await imgResp.blob();
-                  // If blob is valid and not empty, use it
-                  if (blob.size > 0) {
-                    imageUrl = URL.createObjectURL(blob);
-                    console.log(`Using blob URL for ${achievement.title}`);
-                  } else {
-                    // Fallback to Google Drive URL
-                    imageUrl = `https://lh3.googleusercontent.com/d/${achievement.imageId}=w800`;
-                    console.log(`Using Google Drive URL for ${achievement.title}: ${imageUrl}`);
-                  }
-                } else {
-                  // Fallback to Google Drive URL
-                  imageUrl = `https://lh3.googleusercontent.com/d/${achievement.imageId}=w800`;
-                  console.log(`Backend failed, using Google Drive URL for ${achievement.title}: ${imageUrl}`);
-                }
-              } catch (err) {
-                // Fallback to Google Drive URL
-                imageUrl = `https://lh3.googleusercontent.com/d/${achievement.imageId}=w800`;
-                console.log(`Error downloading blob, using Google Drive URL for ${achievement.title}: ${imageUrl}`);
-              }
-            } else if (achievement.imageUrl) {
-              imageUrl = achievement.imageUrl;
-              console.log(`Using original URL for ${achievement.title}: ${imageUrl}`);
-            }
-            
-            return {
-              title: achievement.title,
-              text: achievement.text,
-              imageUrl,
-              imageId: achievement.imageId
-            };
-          })
-        );
-        
-        console.log('Processed achievements:', processedAchievements);
-        setAchievements(processedAchievements);
-      } else {
-        console.error('Failed to fetch achievements:', data);
-        setAchievements([]);
-      }
-    } catch (error) {
-      console.error('Error fetching achievements:', error);
-      setAchievements([]);
-    }
-  }
-
-  // Expose fetchAchievements for use after add/update
-  (window as any).fetchAchievements = fetchAchievements;
-
-  fetchAchievements();
-}, []);
-
-
-   async function deleteAchievementOnServer(row: number, imageId: string) {
-    await fetch(`${WEB_APP_URL}?action=delete&row=${row}&fileId=${imageId}`, {
-      method: 'GET',
-    });
-  }
-  // Save to localStorage
-  useEffect(() => {
-    localStorage.setItem("achievements", JSON.stringify(achievements));
-  }, [achievements]);
-
-  useEffect(() => {
-    localStorage.setItem("coverTitle", coverTitle);
-  }, [coverTitle]);
-
-  useEffect(() => {
-    localStorage.setItem("coverText", coverText);
-  }, [coverText]);
-
-  useEffect(() => {
-    localStorage.setItem("coverImage", coverImage);
-  }, [coverImage]);
-
+  // Add new achievement
   const handleAddAchievement = async () => {
-    if (!newAchievement.title || !newAchievement.text) return;
+    if (!newAchievement.title || !newAchievement.text || !newAchievement.file) return;
     try {
-      if ((newAchievement as any).file) {
-        const payload = {
-          title: newAchievement.title,
-          text: newAchievement.text,
-          file: (newAchievement as any).file as File,
-        };
-        const result = await uploadAchievement(payload);
-        if (result.status !== 'success') {
-          console.error('Upload failed:', result);
-          return;
-        }
-      }
-      // Always re-fetch achievements so images are displayed consistently
-      await (window as any).fetchAchievements();
-      setNewAchievement({ title: '', text: '', imageUrl: '' });
-      setAddDialogOpen(false);
-    } catch (error) {
-      console.error('Error adding achievement:', error);
-    }
-  };
-
-  const handleDelete = async (index: number) => {
-    const ach = achievements[index];
-    const imageIdToDelete = ach.imageId;
-    
-    if (!imageIdToDelete) {
-      // fallback deletion - just remove from frontend
-      setAchievements(achievements.filter((_, i) => i !== index));
-      return;
-    }
-    
-    if (!window.confirm('Confirm delete?')) return;
-
-    try {
-      const sheetRow = index + 2; // if header row is row 1
-      await deleteAchievementOnServer(sheetRow, imageIdToDelete);
-      setAchievements(achievements.filter((_, i) => i !== index));
-    } catch (error) {
-      console.error('Error deleting achievement:', error);
-    }
-  };
-
-  const handleEdit = (index: number) => {
-    setEditingIndex(index);
-    setNewAchievement(achievements[index]);
-    setEditDialogOpen(true);
-  };
-
-  const handleUpdate = async () => {
-    if (editingIndex === null) return;
-    try {
-      const ach = achievements[editingIndex] as Achievement & { file?: File; imageId?: string };
-      const payload: any = {
+      const result = await uploadAchievement({
         title: newAchievement.title,
         text: newAchievement.text,
-        row: editingIndex + 2,
-        imageId: ach.imageId,
-      };
-      if ((newAchievement as any).file) {
-        payload.file = (newAchievement as any).file;
+        file: newAchievement.file,
+      });
+
+      if ((result as any).status === 'success') {
+        window.location.reload();
       }
-      const result = await uploadAchievement(payload);
-      if (result.status === 'updated' || result.status === 'success') {
-        // Always re-fetch achievements so images are displayed consistently
-        await (window as any).fetchAchievements();
-        setEditingIndex(null);
-        setNewAchievement({ title: '', text: '', imageUrl: '' });
-        setEditDialogOpen(false);
-      } else {
-        console.error('Update failed:', result);
-      }
-    } catch (error) {
-      console.error('Error updating achievement:', error);
+    } catch (err) {
+      console.error("Upload failed:", err);
     }
   };
 
+  // Image upload handler
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>, isCover = false) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
- const handleImageUpload = (
-e: React.ChangeEvent<HTMLInputElement>, updateImageCallback: (url: string) => void) => {
-  const file = e.target.files?.[0];
-  if (file) {
-    // Check if file is a valid image format - be more permissive with MIME types
-    const validImageTypes = [
-      'image/jpeg', 
-      'image/jpg', 
-      'image/png', 
-      'image/webp',
-      'image/gif'
-    ];
-    
-    // Also check file extension as fallback since MIME types can be inconsistent
-    const fileName = file.name.toLowerCase();
-    const validExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
-    const hasValidExtension = validExtensions.some(ext => fileName.endsWith(ext));
-    
-    if (!validImageTypes.includes(file.type) && !hasValidExtension) {
-      alert('Please select a valid image file (.png, .jpg, .jpeg, .webp, .gif)');
-      return;
-    }
-    
     const url = URL.createObjectURL(file);
-    if (updateImageCallback === updateCoverImage) {
+
+    if (isCover) {
       setCoverImage(url);
     } else {
-      setNewAchievement({ ...newAchievement, imageUrl: url, file });
+      setNewAchievement(prev => ({ ...prev, imageUrl: url, file }));
     }
+  };
+
+  // Close profile dropdown when clicked outside
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setIsProfileOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+  function handleDelete(index: number): void {
+    const ach = achievements[index];
+    if (!ach) return;
+
+    deleteAchievement(ach.link, index);
+  }
+
+  // Thumbnail fetch logic
+const fetchThumbnail = async () => {
+  try {
+    const res = await fetch(`${WEB_APP_URL}?action=getThumbnail`);
+    const data = await res.json();
+    const link = data.link;
+
+    const fileIdMatch = link?.match(/\/d\/([^/]+)/);
+    const fileId = fileIdMatch ? fileIdMatch[1] : null;
+
+    if (!fileId) {
+      console.warn("No valid fileId found in thumbnail link");
+      return;
+    }
+
+    const imageRes = await fetch(`${WEB_APP_URL}?action=getImage&id=${fileId}`);
+    const base64 = await imageRes.text();
+
+    setThumbnailUrl(`data:image/png;base64,${base64}`);
+  } catch (err) {
+    console.error("Failed to fetch thumbnail:", err);
   }
 };
 
+  useEffect(() => {
+  fetchThumbnail();
+}, []);
 
-  const updateCoverImage = (url: string) => {
-    setCoverImage(url);
+
+
+
+  const handleThumbnailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const file = e.target.files?.[0];
+  if (file) setThumbnailFile(file);
+};
+  const updateThumbnail = async () => {
+  if (!thumbnailFile) {
+    alert("Please select an image first.");
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.onload = async () => {
+    const base64 = (reader.result as string).split(',')[1];
+
+    try {
+      const res = await fetch(WEB_APP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'updateThumbnail',
+          fileName: thumbnailFile.name,
+          fileBase64: base64,
+        }),
+      });
+
+      const result = await res.json();
+      if (result.status === 'success') {
+        await fetchThumbnail(); // <--- ✅ Refetch and update state
+        alert('Cover image updated!');
+        setCoverEditOpen(false);
+      }
+      else {
+        alert('Thumbnail update failed.');
+      }
+    } catch (err) {
+      console.error("Thumbnail upload error:", err);
+    }
   };
 
-  const updateAchievementImage = (url: string) => {
-    setNewAchievement({ ...newAchievement, imageUrl: url });
-  };
+  reader.readAsDataURL(thumbnailFile);
+};
+
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-muted/20 to-admin-primary/5">
@@ -397,63 +307,118 @@ e: React.ChangeEvent<HTMLInputElement>, updateImageCallback: (url: string) => vo
             </header>
 
       {/* Cover Section */}
-      <section className="relative h-[70vh] w-full flex items-center justify-center overflow-hidden">
-        <img 
-          src={coverImage}
-          alt="Cover Image"
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-br from-black/60 via-black/40 to-black/60" />
-        <div className="relative z-10 text-left px-6 max-w-4xl">
-          <h1 className="text-5xl md:text-6xl font-bold mb-6 text-primary-foreground drop-shadow-2xl">
-            {coverTitle}
-          </h1>
-          <p className="text-xl md:text-2xl text-primary-foreground/90 drop-shadow-lg mb-8 leading-relaxed">
-            {coverText}
-          </p>
-          <Dialog open={coverEditOpen} onOpenChange={setCoverEditOpen}>
-            <DialogTrigger asChild>
-              <Button variant="hero" size="lg" className="shadow-2xl">
-                <Pencil className="w-5 h-5" />
-                Edit Cover Section
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-md">
-              <DialogHeader>
-                <DialogTitle>Edit Cover Section</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <Input
-                  placeholder="Cover Title"
-                  value={coverTitle}
-                  onChange={(e) => setCoverTitle(e.target.value)}
-                />
-                <Textarea
-                  placeholder="Cover Description"
-                  value={coverText}
-                  onChange={(e) => setCoverText(e.target.value)}
-                  className="min-h-[100px]"
-                />
-                <div>
-                  <label className="block text-sm font-medium mb-2">Cover Image</label>
-                  <Input 
-                    type="file" 
-                    accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/jpg,image/webp,image/gif"
-                    onChange={(e) => handleImageUpload(e, updateCoverImage)} 
-                  />
-                </div>
-                <Button 
-                  onClick={() => setCoverEditOpen(false)} 
-                  variant="admin"
-                  className="w-full"
-                >
-                  Save Changes
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+<section className="relative h-[70vh] w-full flex items-center justify-center overflow-hidden">
+  <img 
+  src={thumbnailUrl || coverImage} 
+  alt="Cover Image" 
+  className="absolute inset-0 w-full h-full object-cover"
+/>
+
+  <div className="absolute inset-0 bg-gradient-to-br from-black/60 via-black/40 to-black/60" />
+  <div className="relative z-10 text-left px-6 max-w-4xl">
+    <h1 className="text-5xl md:text-6xl font-bold mb-6 text-primary-foreground drop-shadow-2xl">
+      {coverTitle}
+    </h1>
+    <p className="text-xl md:text-2xl text-primary-foreground/90 drop-shadow-lg mb-8 leading-relaxed">
+      {coverText}
+    </p>
+
+    {/* Edit Dialog */}
+    <Dialog open={coverEditOpen} onOpenChange={setCoverEditOpen}>
+      <DialogTrigger asChild>
+        <Button variant="hero" size="lg" className="shadow-2xl">
+          <Pencil className="w-5 h-5" />
+          Edit Cover Section
+        </Button>
+      </DialogTrigger>
+
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Edit Cover Section</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          {/* Title */}
+          <Input
+            placeholder="Cover Title"
+            value={coverTitle}
+            onChange={(e) => setCoverTitle(e.target.value)}
+          />
+
+          {/* Description */}
+          <Textarea
+            placeholder="Cover Description"
+            value={coverText}
+            onChange={(e) => setCoverText(e.target.value)}
+            className="min-h-[100px]"
+          />
+
+          {/* Upload Input */}
+          <div>
+            <label className="block text-sm font-medium mb-2">Cover Image</label>
+            <Input 
+              type="file" 
+              accept="image/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) setThumbnailFile(file);
+              }}
+            />
+          </div>
+
+          {/* Save Button */}
+          <Button 
+  onClick={async () => {
+    if (!thumbnailFile) {
+      alert("Please select an image.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64 = (reader.result as string).split(',')[1];
+
+      try {
+        const res = await fetch(WEB_APP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'updateThumbnail',
+            fileName: thumbnailFile.name,
+            fileBase64: base64,
+          }),
+        });
+
+        const result = await res.json();
+
+        if (result.status === 'success') {
+          await fetchThumbnail(); // ✅ Refresh after upload
+          alert('Cover image updated!');
+          setCoverEditOpen(false);
+        } else {
+          alert('Failed to update cover image.');
+        }
+      } catch (err) {
+        console.error("Upload error:", err);
+        alert("Something went wrong.");
+      }
+    };
+
+    reader.readAsDataURL(thumbnailFile);
+  }} 
+  variant="admin"
+  className="w-full"
+>
+  Save Changes
+</Button>
+
         </div>
-      </section>
+      </DialogContent>
+    </Dialog>
+  </div>
+</section>
+
+
 
       {/* Achievements List */}
       <div className="py-20 px-6 max-w-7xl mx-auto">
@@ -536,14 +501,6 @@ e: React.ChangeEvent<HTMLInputElement>, updateImageCallback: (url: string) => vo
       {/* Action Buttons */}
       <div className="flex flex-wrap gap-3 justify-center lg:justify-start">
         <Button
-          size="sm"
-          onClick={() => handleEdit(index)}
-          className="shadow-md bg-green-600 text-white hover:bg-green-700"
-        >
-          <Pencil className="w-4 h-4" />
-          Edit
-        </Button>
-        <Button
           variant="destructive"
           size="sm"
           onClick={() => handleDelete(index)}
@@ -552,26 +509,7 @@ e: React.ChangeEvent<HTMLInputElement>, updateImageCallback: (url: string) => vo
           <Trash2 className="w-4 h-4" />
           Delete
         </Button>
-        {achievement.imageId && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={async () => {
-              console.log(`Fixing sharing for ${achievement.title}...`);
-              const fixedUrl = await fixImageSharing(achievement.imageId);
-              if (fixedUrl) {
-                // Update the achievement with the fixed URL
-                const updatedAchievements = [...achievements];
-                updatedAchievements[index] = { ...achievement, imageUrl: fixedUrl };
-                setAchievements(updatedAchievements);
-                console.log(`Fixed sharing for ${achievement.title}`);
-              }
-            }}
-            className="shadow-md"
-          >
-            🔧 Fix Image
-          </Button>
-        )}
+
       </div>
     </div>
   </div>
@@ -594,7 +532,7 @@ e: React.ChangeEvent<HTMLInputElement>, updateImageCallback: (url: string) => vo
                       variant="admin" 
                       size="lg"
                       onClick={() => {
-                        setNewAchievement({ title: '', text: '', imageUrl: '' });
+                        setNewAchievement({ title: '', text: '', imageUrl: '', file: null });
                         setAddDialogOpen(true);
                       }}
                       className="shadow-lg"
@@ -632,7 +570,7 @@ e: React.ChangeEvent<HTMLInputElement>, updateImageCallback: (url: string) => vo
                         <Input
                           type="file"
                           accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/jpg,image/webp,image/gif"
-                          onChange={(e) => handleImageUpload(e, updateAchievementImage)}
+                          onChange={(e) => handleImageUpload(e, false)}
                         />
                         {newAchievement.imageUrl && (
                           <div className="mt-4">
@@ -674,76 +612,6 @@ e: React.ChangeEvent<HTMLInputElement>, updateImageCallback: (url: string) => vo
           </Card>
         </div>
       </div>
-
-      {/* Edit Achievement Dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-  <DialogTitle>Edit Achievement</DialogTitle>
-  <DialogDescription className="text-gray-600">
-    Update the title, description, or image for this achievement.
-  </DialogDescription>
-</DialogHeader>
-
-          <div className="space-y-6">
-            <div>
-              <label className="block text-sm font-medium mb-2">Achievement Title</label>
-              <Input
-                placeholder="Enter achievement title..."
-                value={newAchievement.title}
-                onChange={(e) => setNewAchievement({ ...newAchievement, title: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-2">Achievement Description</label>
-              <Textarea
-                placeholder="Describe this achievement in detail..."
-                value={newAchievement.text}
-                onChange={(e) => setNewAchievement({ ...newAchievement, text: e.target.value })}
-                className="min-h-[150px]"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-2">Achievement Image</label>
-              <Input
-                type="file"
-                accept=".png,.jpg,.jpeg,.webp,.gif,image/png,image/jpeg,image/jpg,image/webp,image/gif"
-                onChange={(e) => handleImageUpload(e, updateAchievementImage)}
-              />
-              {newAchievement.imageUrl && (
-                <div className="mt-4">
-                  <img 
-                    src={newAchievement.imageUrl} 
-                    alt="Preview" 
-                    className="w-full h-48 object-cover rounded-lg"
-                    onError={(e) => {
-                      console.error('Error loading preview image:', newAchievement.imageUrl);
-                      const target = e.target as HTMLImageElement;
-                      target.style.display = 'none';
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-            <div className="flex gap-3 pt-4">
-              <Button 
-                onClick={handleUpdate}
-                className="flex-1 bg-green-600 text-white hover:bg-green-700"
-                disabled={!newAchievement.title || !newAchievement.text}
-              >
-                Save Changes
-              </Button>
-              <Button 
-                onClick={() => setEditDialogOpen(false)}
-                variant="outline"
-                className="flex-1"
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };

@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Home, Bell, User, UserCircle } from 'lucide-react';
+import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 
 
@@ -39,8 +40,13 @@ const mockEmployees: Employee[] = [
 ];
 
 const AdminPerformanceReview = () => {
-  if (!localStorage.getItem('userEmail')) {
+  const userEmail = localStorage.getItem('userEmail');
+  const userRole = localStorage.getItem('userRole');
+  if (!userEmail) {
     return <RequireLogin />;
+  }
+  if (userRole === 'employee') {
+    return <NotAuthorized />;
   }
   const navigate = useNavigate();
   const pieLabels = ['Projects Completed', 'Collaboration', 'Efficiency', 'Drawbacks', 'Innovation'];

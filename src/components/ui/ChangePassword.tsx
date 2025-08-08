@@ -6,6 +6,8 @@ import { Label } from '@/components/ui/label';
 import { Lock, Eye, EyeOff, CheckCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
+const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbxstQLvEdnF0kzSI7ZwJJTm60F2-eSUDi7bKcVjo7x0Ub_aQzXdh1NQ69VGMWYQQY0n/exec';
+
 const ChangePassword = () => {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -18,20 +20,16 @@ const ChangePassword = () => {
     confirmPassword: '',
   });
 
-  const handleChange = (field: string, value: string) => {
+  const handleChange = (field: string, value: string) =>
     setFormData(prev => ({ ...prev, [field]: value }));
-  };
 
-  const validatePassword = (password: string) => {
-    const requirements = [
-      { test: password.length >= 8, text: 'At least 8 characters' },
-      { test: /[A-Z]/.test(password), text: 'One uppercase letter' },
-      { test: /[a-z]/.test(password), text: 'One lowercase letter' },
-      { test: /\d/.test(password), text: 'One number' },
-      { test: /[!@#$%^&*]/.test(password), text: 'One special character' },
-    ];
-    return requirements;
-  };
+  const validatePassword = (password: string) => [
+    { test: password.length >= 8, text: 'At least 8 characters' },
+    { test: /[A-Z]/.test(password), text: 'One uppercase letter' },
+    { test: /[a-z]/.test(password), text: 'One lowercase letter' },
+    { test: /\d/.test(password), text: 'One number' },
+    { test: /[!@#$%^&*]/.test(password), text: 'One special character' },
+  ];
 
   const requirements = validatePassword(formData.newPassword);
   const isValidPassword = requirements.every(req => req.test);
@@ -41,45 +39,54 @@ const ChangePassword = () => {
     e.preventDefault();
 
     if (!formData.employeeId) {
-      toast({
+      return toast({
         title: 'Missing Employee ID',
         description: 'Please enter an employee ID.',
         variant: 'destructive',
       });
-      return;
     }
-
     if (!isValidPassword) {
-      toast({
+      return toast({
         title: 'Invalid Password',
         description: 'Please ensure your password meets all requirements.',
         variant: 'destructive',
       });
-      return;
     }
-
     if (!passwordsMatch) {
-      toast({
+      return toast({
         title: "Passwords Don't Match",
         description: 'New password and confirmation must match.',
         variant: 'destructive',
       });
-      return;
     }
 
     setIsChanging(true);
     try {
-      // TODO: Replace with API call to update password by employeeId
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      toast({
-        title: 'Password Changed',
-        description: 'Password updated successfully for the employee.',
+      const response = await fetch(GAS_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
+        body: JSON.stringify({
+          empId: formData.employeeId,
+          newPassword: formData.newPassword,
+        }),
       });
-      setFormData({ employeeId: '', newPassword: '', confirmPassword: '' });
-    } catch (error) {
+      const data = await response.json();
+
+      if (data.success) {
+        toast({
+          title: 'Password Changed',
+          description: 'Password updated successfully.',
+        });
+        setFormData({ employeeId: '', newPassword: '', confirmPassword: '' });
+      } else {
+        throw new Error(data.message || data.error || 'Unknown error');
+      }
+    } catch (error: any) {
       toast({
         title: 'Error',
-        description: 'Failed to update password. Try again.',
+        description: `Failed to update password: ${error.message}`,
         variant: 'destructive',
       });
     } finally {
@@ -128,23 +135,19 @@ const ChangePassword = () => {
                 <button
                   type="button"
                   className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground"
-                  onClick={() => setShowNewPassword(!showNewPassword)}
+                  onClick={() => setShowNewPassword(prev => !prev)}
                 >
                   {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-
-              {/* Password Requirements */}
               {formData.newPassword && (
                 <div className="mt-3 p-3 bg-muted rounded-md">
                   <p className="text-sm font-medium text-card-foreground mb-2">Password Requirements:</p>
                   <div className="space-y-1">
-                    {requirements.map((req, index) => (
-                      <div key={index} className="flex items-center gap-2">
+                    {requirements.map((req, idx) => (
+                      <div key={idx} className="flex items-center gap-2">
                         <CheckCircle className={`h-3 w-3 ${req.test ? 'text-success' : 'text-muted-foreground'}`} />
-                        <span className={`text-xs ${req.test ? 'text-success' : 'text-muted-foreground'}`}>
-                          {req.text}
-                        </span>
+                        <span className={`text-xs ${req.test ? 'text-success' : 'text-muted-foreground'}`}>{req.text}</span>
                       </div>
                     ))}
                   </div>
@@ -166,7 +169,7 @@ const ChangePassword = () => {
                 <button
                   type="button"
                   className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  onClick={() => setShowConfirmPassword(prev => !prev)}
                 >
                   {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -179,16 +182,16 @@ const ChangePassword = () => {
         </Card>
 
         <div className="flex gap-4">
-          <Button 
-            type="submit" 
+          <Button
+            type="submit"
             disabled={isChanging || !isValidPassword || !passwordsMatch}
             className="flex-1 bg-green-600 hover:bg-green-700 text-white"
           >
             {isChanging ? 'Updating...' : 'Update Password'}
           </Button>
-          <Button 
-            type="button" 
-            variant="outline" 
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => setFormData({ employeeId: '', newPassword: '', confirmPassword: '' })}
           >
             Cancel

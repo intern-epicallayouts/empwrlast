@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
 
 const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwiM7SKXbTc0EYAqDqUjRrwzJq8c2_8gYVd_tOi85TV1TRlqSxYI7x91YG4gHt65d5HWw/exec';
 
@@ -79,6 +80,10 @@ const initialBalance = {
 const LeaveManagement = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
+  }
+  const userRole = localStorage.getItem('userRole');
+  if (userRole !== 'employee') {
+    return <NotAuthorized />;
   }
   // State for public holidays
   const [publicHolidays, setPublicHolidays] = useState<{ date: string; name: string }[]>([]);
@@ -397,8 +402,6 @@ const LeaveManagement = () => {
     const initializePage = async () => {
       setBalanceLoading(true);
       setLoading(true);
-      // First check and apply any automatic leave updates (monthly/yearly)
-      await checkAndApplyLeaveUpdates();
       // Then sync the balance to ensure accuracy
       await syncBalance();
       // Finally fetch the updated history
@@ -532,10 +535,21 @@ const LeaveManagement = () => {
             if (document.body.contains(form)) document.body.removeChild(form);
             if (document.body.contains(iframe)) document.body.removeChild(iframe);
           }, 1000);
-          
+
           // Show success message
           alert('✅ Leave request submitted successfully!');
-          
+
+          // Increment LEAVE count in ADMIN_COUNT
+          fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'increment',
+              sheetId: '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w',
+              type: 'LEAVE'
+            })
+          });
+
           // Reset form
           setLeaveType('');
           setFromDate('');
@@ -544,7 +558,7 @@ const LeaveManagement = () => {
           setDayType('');
           setStepTwo(false);
           setIsSubmitting(false);
-          
+
           // Refresh data to show new request
           fetchHistory();
         } catch (cleanupError) {
@@ -991,7 +1005,7 @@ const LeaveManagement = () => {
                           </tr>
                         ))
                       : history.length > 0
-                        ? history.map((leave, index) => {
+                        ? [...history].reverse().map((leave, index) => {
                             // Debug: log each leave entry to see what data we have
                             console.log('Leave entry:', leave);
                             const status = leave.status || 'Pending';

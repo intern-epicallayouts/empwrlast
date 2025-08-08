@@ -1,3 +1,32 @@
+
+function jsonpRequest(url: string) {
+  console.log("📡 JSONP Request started:", url);
+
+  return new Promise((resolve, reject) => {
+    const cbName = `cb_${Date.now()}`;
+    
+
+    (window as any)[cbName] = (data: any) => {
+      delete (window as any)[cbName];
+      document.body.removeChild(script);
+      resolve(data);
+    };
+
+    const script = document.createElement("script");
+    script.src = `${url}&callback=${cbName}`;
+    
+
+    script.onerror = (err) => {
+
+      reject(err);
+    };
+
+    document.body.appendChild(script);
+    
+  });
+}
+
+
 import React, { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -5,6 +34,9 @@ import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Home, User, UserCircle, Loader2 } from 'lucide-react';
 import AdminTimesheet from './AdminTimesheet';
+import RequireLogin from '@/components/ui/RequireLogin';
+import NotAuthorized from './NotAuthorized';
+
 
 type TicketType = {
   ID: string;
@@ -22,6 +54,14 @@ type TicketType = {
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwMMLr-ZLLoZ_LtpXAa7mCBCuX1HMuAZHCrhN8JXwWf1ARn-zNwbb_5VCEZv89lzIrURw/exec';
 
 const TicketManagement = () => {
+  const userEmail = localStorage.getItem('userEmail');
+  const Rol = localStorage.getItem('userRole');
+  if (!userEmail) {
+    return <RequireLogin />;
+  }
+  if (Rol === 'EMPLOYEE') {
+    return <NotAuthorized />;
+  }
   const navigate = useNavigate();
   const [sheetId, setSheetId] = useState<string | null>(null);
   const [tickets, setTickets] = useState<TicketType[]>([]);
@@ -34,6 +74,34 @@ const TicketManagement = () => {
   const toggleProfileDropdown = () => {
     setShowProfileDropdown((prev) => !prev);
   };
+  const SCRIPT_URLS = "https://script.google.com/macros/s/AKfycbzzd0abBMmyVwpLugvUutca2rNia6BBdPMWPaDFfZcXrJkwWpAxBCosqQb1JMmfQvl7/exec";
+  const Notify="https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec";
+
+  const triggerNotification = async ({
+  role,
+  requestType,
+  empId,
+  action = "unseen",
+}) => {
+  try {
+    const params = new URLSearchParams({
+      role,
+      actionType: "autoadd",
+      requestType,
+      empId,
+      date: new Date().toLocaleString(),
+      action,
+    });
+
+    const notifUrl = `${Notify}?${params.toString()}`;
+    const data = await jsonpRequest(notifUrl);
+
+    console.log("📢 Notification triggered:", data);
+  } catch (err) {
+    console.error("Failed to trigger notification:", err);
+  }
+};
+
 
   useEffect(() => {
     const role = localStorage.getItem('userRole') as 'employee' | 'admin' || 'employee';
@@ -119,43 +187,57 @@ const TicketManagement = () => {
     }
   };
 
+
   const handleStatusUpdate = async (
-    ticketId: string,
-    newStatus: TicketType['Status'],
-    employeeId?: string
-  ) => {
-    if (!ticketId) return;
+  ticketId: string,
+  newStatus: TicketType["Status"],
+  employeeId?: string
+) => {
+  if (!ticketId) return;
 
-    setRefreshingSection(newStatus === 'Completed' ? 'In Progress' : 'Pending');
+  setRefreshingSection(newStatus === "Completed" ? "In Progress" : "Pending");
 
-    try {
-      const params = new URLSearchParams({ ticketId });
-      let action = '';
+  try {
+    const params = new URLSearchParams({ ticketId });
+    let action = "";
 
-      if (newStatus === 'In Progress' || newStatus === 'Rejected') {
-        if (!employeeId) return;
-        params.append('employeeId', employeeId);
-        action = newStatus === 'In Progress' ? 'in_progress' : 'reject';
-      } else if (newStatus === 'Completed') {
-        action = 'complete';
-      } else {
-        return;
-      }
-
-      const res = await fetch(`${SCRIPT_URL}?action=${action}&${params.toString()}`);
-      if (!res.ok) throw new Error(`HTTP error! Status: ${res.status}`);
-
-      const text = await res.text();
-      if (text === 'Missing parameters') throw new Error('Missing required parameters');
-
-      console.log(`✅ Ticket ${ticketId} marked as ${newStatus}`);
-      await fetchTickets();
-    } catch (err) {
-      console.error('❌ Status update failed:', err);
-    } finally {
-      setRefreshingSection(null);
+    if (newStatus === "In Progress" || newStatus === "Rejected") {
+      if (!employeeId) return;
+      params.append("employeeId", employeeId);
+      action = newStatus === "In Progress" ? "in_progress" : "reject";
+    } else if (newStatus === "Completed") {
+      action = "complete";
+    } else {
+      return;
     }
-  };
+
+    // 1️⃣ Update ticket status
+    const res = await fetch(`${SCRIPT_URL}?action=${action}&${params.toString()}`);
+    if (!res.ok) throw new Error(`HTTP error! Status: ${res.status}`);
+    const text = await res.text();
+    if (text === "Missing parameters") throw new Error("Missing required parameters");
+
+    console.log(`✅ Ticket ${ticketId} marked as ${newStatus}`);
+    if (employeeId) {
+      console.log(employeeId);
+      triggerNotification({
+        role: "admin",
+        requestType: `Ticket ${newStatus}`,
+        empId: employeeId,
+      });
+      
+    }
+    // await fetchTickets(); 
+  } catch (err) {
+    alert("some error");
+  }
+  finally {
+    // 4️⃣ Stop loading animation
+    setRefreshingSection(null);
+  }
+};
+
+
 
   const Header = () => (
     <header className="w-full bg-white shadow-sm border-b border-gray-200 px-6 py-4 flex justify-between items-center">
@@ -327,7 +409,7 @@ const TicketManagement = () => {
                     </td>
                     <td className="p-4">
                       <Button
-                        onClick={() => handleStatusUpdate(ticket.ID, 'Completed')}
+                        onClick={() => handleStatusUpdate(ticket.ID, 'Completed',ticket.EmployeeID)}
                         className="bg-green-600 text-white text-xs px-3 py-1 flex items-center gap-2"
                         disabled={refreshingSection === 'In Progress'}
                       >
