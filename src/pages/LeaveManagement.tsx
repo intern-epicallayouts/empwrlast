@@ -1,4 +1,47 @@
 import React, { useEffect, useState, useRef } from 'react';  // added useRef
+// Notification trigger URL (same as Ticket)
+const Notify = "https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec";
+
+// JSONP request helper (same as Ticket)
+function jsonpRequest(url: string) {
+  return new Promise((resolve, reject) => {
+    const cbName = `cb_${Date.now()}`;
+    (window as any)[cbName] = (data: any) => {
+      delete (window as any)[cbName];
+      document.body.removeChild(script);
+      resolve(data);
+    };
+    const script = document.createElement("script");
+    script.src = `${url}&callback=${cbName}`;
+    script.onerror = (err) => {
+      reject(err);
+    };
+    document.body.appendChild(script);
+  });
+}
+
+// Notification trigger function (same as Ticket)
+const triggerNotification = async ({
+  role,
+  requestType,
+  empId,
+  action = "unseen",
+}) => {
+  try {
+    const params = new URLSearchParams({
+      role,
+      actionType: "autoadd",
+      requestType,
+      empId,
+      date: new Date().toLocaleString(),
+      action,
+    });
+    const notifUrl = `${Notify}?${params.toString()}`;
+    await jsonpRequest(notifUrl);
+  } catch (err) {
+    console.error("Failed to trigger notification:", err);
+  }
+};
 import { useNavigate } from 'react-router-dom';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
@@ -494,9 +537,8 @@ const LeaveManagement = () => {
         'unpaid': 'Leave Without Pay', // 👈 Add this
       };
 
-      
       const mappedLeaveType = leaveTypeMapping[leaveType as keyof typeof leaveTypeMapping] || leaveType;
-      
+
       // Use hidden iframe for POST to avoid CORS
       const iframe = document.createElement('iframe');
       iframe.style.display = 'none';
@@ -526,9 +568,9 @@ const LeaveManagement = () => {
       });
 
       document.body.appendChild(form);
-      
+
       // Add success handler for iframe
-      iframe.onload = () => {
+      iframe.onload = async () => {
         try {
           // Clean up
           setTimeout(() => {
@@ -550,6 +592,14 @@ const LeaveManagement = () => {
             })
           });
 
+          // Trigger notification after successful leave application
+          const empId = localStorage.getItem('userId') || '';
+          await triggerNotification({
+            role: 'employee',
+            requestType: 'Leave',
+            empId,
+          });
+
           // Reset form
           setLeaveType('');
           setFromDate('');
@@ -566,7 +616,7 @@ const LeaveManagement = () => {
           setIsSubmitting(false);
         }
       };
-      
+
       form.submit();
 
     } catch (err) {

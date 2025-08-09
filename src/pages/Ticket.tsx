@@ -17,6 +17,48 @@ type TicketType = {
 const SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbxaQ43g9OXFhgdnH2hL7FhS8gTGS-dwnB1jiRwir9qlJvNCe9CT9ZPeEnNP-v3GjuISDQ/exec';
 
+
+const Notify = "https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec";
+
+function jsonpRequest(url: string) {
+  return new Promise((resolve, reject) => {
+    const cbName = `cb_${Date.now()}`;
+    (window as any)[cbName] = (data: any) => {
+      delete (window as any)[cbName];
+      document.body.removeChild(script);
+      resolve(data);
+    };
+    const script = document.createElement("script");
+    script.src = `${url}&callback=${cbName}`;
+    script.onerror = (err) => {
+      reject(err);
+    };
+    document.body.appendChild(script);
+  });
+}
+
+const triggerNotification = async ({
+  role,
+  requestType,
+  empId,
+  action = "unseen",
+}) => {
+  try {
+    const params = new URLSearchParams({
+      role,
+      actionType: "autoadd",
+      requestType,
+      empId,
+      date: new Date().toLocaleString(),
+      action,
+    });
+    const notifUrl = `${Notify}?${params.toString()}`;
+    await jsonpRequest(notifUrl);
+  } catch (err) {
+    console.error("Failed to trigger notification:", err);
+  }
+};
+
 const Ticket = () => {
   if (!localStorage.getItem('userEmail')) {
     return <RequireLogin />;
@@ -82,6 +124,7 @@ const Ticket = () => {
 };
 
 
+
   // Submit new ticket
   const handleSubmit = async () => {
     const { title, reason, priority, status } = newTicket;
@@ -111,6 +154,13 @@ const Ticket = () => {
           status: 'Pending',
         });
         fetchTickets();
+        // Trigger notification after successful ticket submission
+        const empId = localStorage.getItem('userId') || '';
+        await triggerNotification({
+          role: 'employee', // Ensure role is always 'employee'
+          requestType: 'Ticket Raised',
+          empId,
+        });
       } else {
         alert('Submission failed: ' + data.message);
       }

@@ -329,6 +329,25 @@ useEffect(() => {
     loadData();
   }, [spreadsheetId, empId]);
 
+  // Notification trigger for document requests
+  async function triggerNotification({ role, requestType, action = "unseen" }) {
+    try {
+      const Notify = "https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec";
+      const empId = localStorage.getItem('userId') || '';
+      const params = new URLSearchParams({
+        role,
+        actionType: "autoadd",
+        requestType,
+        empId,
+        date: new Date().toLocaleString(),
+        action,
+      });
+      await fetch(`${Notify}?${params.toString()}`);
+    } catch (err) {
+      console.error("Failed to trigger notification:", err);
+    }
+  }
+
   const handleDocumentRequestSubmit = async () => {
     if (!reason.trim() || !documentType.trim() || (documentType === 'Others' && !otherDocName.trim())) {
       alert('⚠️ Please fill all fields before submitting.');
@@ -360,6 +379,12 @@ useEffect(() => {
         setReason('');
         setOtherDocName('');
         setTimeout(() => setSubmitted(false), 3000);
+
+        // Trigger notification for document request
+        await triggerNotification({
+          role: 'employee',
+          requestType: 'Document Request',
+        });
 
         // Increment DOCUMENT count in ADMIN_COUNT
         fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {

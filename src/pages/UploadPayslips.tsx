@@ -1,4 +1,29 @@
 // UploadPayslips.tsx
+// Notification trigger helper
+const Notify = "https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec";
+function triggerNotification({ role, requestType, empId, action = "unseen" }) {
+  const params = new URLSearchParams({
+    role,
+    actionType: "autoadd",
+    requestType,
+    empId,
+    date: new Date().toLocaleString(),
+    action,
+  });
+  // Use JSONP for notification
+  const cbName = 'notif_cb_' + Math.round(100000 * Math.random());
+  (window as any)[cbName] = () => {
+    delete (window as any)[cbName];
+    document.body.removeChild(script);
+  };
+  const script = document.createElement('script');
+  script.src = `${Notify}?${params.toString()}&callback=${cbName}`;
+  script.onerror = () => {
+    delete (window as any)[cbName];
+    if (script.parentNode) script.parentNode.removeChild(script);
+  };
+  document.body.appendChild(script);
+}
 import React, { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useNavigate } from 'react-router-dom';
@@ -323,17 +348,17 @@ const UploadPayslips = () => {
     }
     setUploading(true);
     console.log('Starting document upload for:', selectedRequest);
-    
+
     const reader = new FileReader();
     reader.onload = (e) => {
       const base64 = (e.target?.result as string).split(',')[1];
       console.log('File read as base64:', base64 ? base64.substring(0, 30) + '...' : 'No base64');
-      
+
       // Step 1: Upload file to Drive (get fileId)
       const fileExtension = selectedFile.name.split('.').pop() || 'pdf';
       const timestamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14); // Format: YYYYMMDDHHMMSS
       const formattedFileName = `${selectedRequest.docName}_${timestamp}.${fileExtension}`;
-      
+
       makeRequest({
         action: 'uploadDocument',
         empId: selectedRequest.empId,
@@ -343,7 +368,7 @@ const UploadPayslips = () => {
         console.log('Upload response:', uploadData);
         if (uploadData && uploadData.fileId) {
           console.log('File uploaded successfully, fileId:', uploadData.fileId);
-          
+
           // Step 2: Mark document as approved in sheet
           makeRequest({
             action: 'approveDocumentRequest',
@@ -357,6 +382,14 @@ const UploadPayslips = () => {
                 empName: selectedRequest.empName,
                 docName: selectedRequest.docName,
                 link: uploadData.link || uploadData.downloadLink || ''
+              });
+
+              // Trigger notification for document approval
+              triggerNotification({
+                role: 'admin',
+                requestType: 'Document Approved',
+                empId: selectedRequest.empId,
+                action: 'unseen',
               });
 
               // Decrement DOCUMENT count in ADMIN_COUNT
@@ -421,13 +454,13 @@ const UploadPayslips = () => {
         }
       });
     };
-    
+
     reader.onerror = () => {
       console.error('Error reading file');
       alert('❌ Error reading file. Please try again.');
       setUploading(false);
     };
-    
+
     reader.readAsDataURL(selectedFile);
   };
 
@@ -437,7 +470,7 @@ const UploadPayslips = () => {
       console.error('Missing sheetId in request:', req);
       return;
     }
-    
+
     // Update the backend first
     makeRequest({
       action: 'rejectDocumentRequest',
@@ -447,14 +480,22 @@ const UploadPayslips = () => {
       console.log('Reject response:', rejectData);
       if (rejectData && rejectData.status === 'success') {
         console.log('Document request rejected successfully in backend');
-        
+
+        // Trigger notification for document rejection
+        triggerNotification({
+          role: 'admin',
+          requestType: 'Document Rejected',
+          empId: req.empId,
+          action: 'unseen',
+        });
+
         // Update local state after successful backend update
         setDocumentRequests((prev) => prev.filter((r) => r.id !== req.id));
-        
+
         // Add to rejected requests with updated status (at the beginning for reverse order)
         const rejectedReq = { ...req, status: 'Rejected' };
         setRejectedRequests((prev) => [rejectedReq, ...prev]);
-        
+
         alert(`❌ Request from ${req.empName} has been rejected and updated in the system.`);
       } else {
         console.error('Rejection failed:', rejectData);
@@ -473,21 +514,21 @@ const UploadPayslips = () => {
       alert('❌ File too large. Max 5MB allowed.');
       return;
     }
-    
+
     setIsUploadingPayslip(true);
     console.log('Starting payslip upload for empId:', empId, 'fileName:', payslipFile.name);
-    
+
     const reader = new FileReader();
     reader.onload = (e) => {
       const base64 = (e.target?.result as string).split(',')[1];
       console.log('Payslip file read as base64:', base64 ? base64.substring(0, 30) + '...' : 'No base64');
-      
+
       const fileExtension = payslipFile.name.split('.').pop() || 'pdf';
       const currentDate = new Date();
       const month = currentDate.toLocaleString('default', { month: 'long' });
       const year = currentDate.getFullYear();
       const formattedFileName = `PAYSLIP_${month}_${year}.${fileExtension}`;
-      
+
       makeRequest({
         action: 'uploadPayslip',
         empId,
@@ -502,14 +543,22 @@ const UploadPayslips = () => {
           setEmpId('');
           setPayslipFile(null);
           alert(`✅ Payslip uploaded successfully for Employee ID: ${empId}`);
-          
+
+          // Trigger notification for payslip upload
+          triggerNotification({
+            role: 'admin',
+            requestType: 'Payslip Uploaded',
+            empId,
+            action: 'unseen',
+          });
+
           // Refresh data to update approved documents
           setTimeout(() => {
             makeRequest({ action: 'getAllEmployeesPendingDocs' }, (refreshData) => {
               console.log('Refresh data response:', refreshData);
               if (refreshData && refreshData.data) {
                 const requestsArr = Array.isArray(refreshData.data) ? refreshData.data : [];
-                
+
                 // Filter and map approved requests
                 const approvedRequests = requestsArr
                   .filter((r: any) => r.status && r.status.toLowerCase() === 'approved')
@@ -524,7 +573,7 @@ const UploadPayslips = () => {
                     sheetId: r.sheetId
                   }))
                   .reverse(); // Show latest approved requests first
-                
+
                 console.log('Refreshed approved documents:', approvedRequests.length);
                 setApprovedDocuments(approvedRequests);
               }
@@ -537,13 +586,13 @@ const UploadPayslips = () => {
         setIsUploadingPayslip(false);
       });
     };
-    
+
     reader.onerror = () => {
       console.error('Error reading payslip file');
       alert('❌ Error reading file. Please try again.');
       setIsUploadingPayslip(false);
     };
-    
+
     reader.readAsDataURL(payslipFile);
   };
 

@@ -195,6 +195,22 @@ const AdminLeaveManager = () => {
         alert('Leave status updated!');
         setLeaveRequests(prev => prev.filter(lr => lr.Timestamp !== req.Timestamp || lr.SHEETID !== req.SHEETID));
 
+        // Trigger notification for both approved and rejected actions
+        let notifType = '';
+        if (status.toLowerCase() === 'approved') {
+          notifType = 'Leave Approved';
+        } else if (status.toLowerCase() === 'rejected') {
+          notifType = 'Leave Rejected';
+        } else {
+          notifType = 'Leave Updated';
+        }
+        await triggerNotification({
+          role: 'admin',
+          requestType: notifType,
+          empId: req.EmpId,
+          action: 'unseen',
+        });
+
         // Decrement LEAVE count in ADMIN_COUNT if approved
         if (status.toLowerCase() === 'approved') {
           fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {
@@ -360,6 +376,13 @@ const AdminLeaveManager = () => {
           alert('Compensation leave added!');
           setCompLeaves((prev) => [...prev, { empId, leaves: Number(leaves) }]);
           setCompForm({ empId: '', leaves: '' });
+            triggerNotification({
+              role: 'admin',
+              requestType: 'compLeave',
+              empId,
+              action: 'unseen',
+            });
+
         } else {
           alert('Failed to add compensation leave: ' + text);
         }
@@ -598,7 +621,7 @@ const AdminLeaveManager = () => {
                     {leaveHistory.slice().reverse().map((h, idx) => (
                       <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
                         <td className="px-4 py-2 border-b">{formatDate(h.Timestamp)}</td>
-                        <td className="px-4 py-2 border-b">{h.EMP_NAME} {h.EMP_LAST_NAME} ({h.EmpId})</td>
+                        <td className="px-4 py-2 border-b">{h.EMP_NAME} {h.EMP_LAST_NAME} {h.EMP_ID}</td>
                         <td className="px-4 py-2 border-b">{h.LeaveType}</td>
                         <td className="px-4 py-2 border-b">{formatDate(h.FromDate)}</td>
                         <td className="px-4 py-2 border-b">{formatDate(h.ToDate)}</td>

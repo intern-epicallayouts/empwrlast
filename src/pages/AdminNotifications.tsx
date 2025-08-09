@@ -89,16 +89,17 @@ const AdminNotifications = () => {
   const handleOpenMessage = async (msg: Notification) => {
     console.log(msg.REQUEST_ID);
     if (msg.ACTION !== "seen") {
-  await jsonpRequest(
-    `https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec=${encodeURIComponent(msg.REQUEST_ID)}`
-  );
+      // Correct URL format for Google Apps Script: use query params
+      await jsonpRequest(
+        `https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec?actionType=markSeen&requestId=${encodeURIComponent(msg.REQUEST_ID)}&role=admin`
+      );
 
-  setNotifications((prev) =>
-    prev.map((n) =>
-      n.REQUEST_ID === msg.REQUEST_ID ? { ...n, ACTION: "seen" } : n
-    )
-  );
-}
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.REQUEST_ID === msg.REQUEST_ID ? { ...n, ACTION: "seen" } : n
+        )
+      );
+    }
 
 
     setSelectedMessage(msg);
