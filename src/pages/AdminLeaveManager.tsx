@@ -211,16 +211,23 @@ const AdminLeaveManager = () => {
           action: 'unseen',
         });
 
-        // Decrement LEAVE count in ADMIN_COUNT if approved
-        if (status.toLowerCase() === 'approved') {
-          fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'decrement',
-              sheetId: '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w',
-              type: 'LEAVE'
-            })
+        // Decrement LEAVE count in ADMIN_COUNT using JSONP for both approved and rejected
+        if (['approved', 'rejected'].includes(status.toLowerCase())) {
+          const adminCountSheetId = '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w';
+          const callbackName = 'decrementLeaveCallback_' + Date.now();
+          const decrementUrl = `https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec?action=decrement&sheetId=${adminCountSheetId}&type=LEAVE&callback=${callbackName}`;
+          await new Promise((resolve, reject) => {
+            (window as any)[callbackName] = (data: any) => {
+              delete (window as any)[callbackName];
+              resolve(data);
+            };
+            const script = document.createElement('script');
+            script.src = decrementUrl;
+            script.onerror = (err) => {
+              delete (window as any)[callbackName];
+              reject(err);
+            };
+            document.body.appendChild(script);
           });
         }
       } else {

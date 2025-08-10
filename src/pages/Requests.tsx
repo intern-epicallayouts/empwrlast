@@ -386,15 +386,22 @@ useEffect(() => {
           requestType: 'Document Request',
         });
 
-        // Increment DOCUMENT count in ADMIN_COUNT
-        fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'increment',
-            sheetId: '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w',
-            type: 'DOCUMENT'
-          })
+        // Increment DOCUMENT count in ADMIN_COUNT using JSONP
+        const adminCountSheetId = '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w';
+        const callbackName = 'incrementDocCallback_' + Date.now();
+        const incrementUrl = `https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec?action=increment&sheetId=${adminCountSheetId}&type=DOCUMENT&callback=${callbackName}`;
+        await new Promise((resolve, reject) => {
+          (window as any)[callbackName] = (data: any) => {
+            delete (window as any)[callbackName];
+            resolve(data);
+          };
+          const script = document.createElement('script');
+          script.src = incrementUrl;
+          script.onerror = (err) => {
+            delete (window as any)[callbackName];
+            reject(err);
+          };
+          document.body.appendChild(script);
         });
 
         // Refresh the request history

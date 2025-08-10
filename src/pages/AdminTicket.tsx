@@ -254,9 +254,12 @@ const TicketManagement = () => {
       <div className="flex items-center space-x-6">
         <span className="text-lg font-bold text-green-700">EMPWR</span>
 
-        <button className="relative text-green-700 hover:text-green-800">
-          <Bell className="h-5 w-5" />
-        </button>
+        <button
+                    onClick={() => navigate('/admin/notifications')}
+                    className="relative text-primary hover:text-primary/80"
+                  >
+                    <Bell className="h-5 w-5" />
+                  </button>
 
         <div className="relative" ref={profileRef}>
           <button 

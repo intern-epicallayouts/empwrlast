@@ -23,6 +23,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import clsx from 'clsx';
 import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
+import { Loader2 } from 'lucide-react';
 
 const tabs = [
   { id: 'all', label: 'All' },
@@ -57,8 +58,10 @@ const AdminNotifications = () => {
   const [selectedMessage, setSelectedMessage] = useState<Notification | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    setLoading(true);
   const fetchNotifications = async () => {
     try {
       const data: any = await jsonpRequest(
@@ -66,9 +69,11 @@ const AdminNotifications = () => {
       );
       const allNotifs: Notification[] = [...data.seen, ...data.unseen];
       setNotifications(allNotifs);
+      setLoading(false);
     } catch (err) {
       console.error("Failed to fetch notifications:", err);
     }
+    
   };
 
   fetchNotifications();
@@ -147,9 +152,21 @@ const AdminNotifications = () => {
           </button>
         </div>
       </header>
+      
 
       {/* Main Content */}
       <main className="max-w-4xl mx-auto py-8 px-4">
+        {loading ? (
+            <div className="flex min-h-screen items-center justify-center">
+              <div className="flex flex-col items-center">
+                <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
+                <span className="text-green-700 font-semibold text-lg">
+                  Loading notifications...
+                </span>
+              </div>
+            </div>
+          ) : (
+            <>
         {/* Tabs */}
         <div className="flex space-x-4 border-b border-gray-200 mb-6 pb-2">
           {tabs.map((t) => (
@@ -225,8 +242,13 @@ const AdminNotifications = () => {
             )}
           </div>
         )}
+        </>
+  )}
       </main>
+      
+        
     </div>
+    
   );
 };
 

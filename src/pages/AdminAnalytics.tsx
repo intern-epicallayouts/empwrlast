@@ -1,4 +1,19 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+// JSONP utility for Google Apps Script
+function fetchJSONP(url: string): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const callbackName = `jsonp_callback_${Math.round(100000 * Math.random())}`;
+    (window as any)[callbackName] = (data: any) => {
+      resolve(data);
+      script.remove();
+      delete (window as any)[callbackName];
+    };
+    const script = document.createElement('script');
+    script.src = `${url}&callback=${callbackName}`;
+    script.onerror = reject;
+    document.body.appendChild(script);
+  });
+}
 // Enrollment type from AdminTrainingCourses
 type Enrollment = {
   id: string;
@@ -19,6 +34,7 @@ import {
 } from 'recharts';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import { Loader2 } from 'lucide-react';
 
 type Employee = {
   id: string;
@@ -82,30 +98,16 @@ const AdminAnalytics = () => {
   const [loading, setLoading] = useState(true);
   const [timesheetEntries, setTimesheetEntries] = useState<TimesheetEntry[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
-  // Fetch enrollments (completed courses) for all employees
-  const TRAINING_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxJQxqKrmcfxwbrakC01PjIZjbz--P8wbKso7BhEhxivN6IKOY935dQJ3BNEGl0HRsH1w/exec';
-  const fetchEnrollments = async () => {
-    try {
-      const response = await fetch(`${TRAINING_SCRIPT_URL}?action=courseStatus`);
-      const data = await response.json();
-      const list: Enrollment[] = [];
-      data.forEach((course: any) => {
-        course.completed.forEach((emp: any) =>
-          list.push({
-            id: emp.id,
-            employee: emp.name,
-            courseId: course.courseName,
-            progress: 100,
-            completedDate: emp.completedDate || '',
-          })
-        );
-      });
-      setEnrollments(list);
-    } catch (err) {
-      console.error('Failed to fetch course status', err);
-      setEnrollments([]);
-    }
-  };
+  const [completedCount, setCompletedCount] = useState(0);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  // Use the exact script logic from AdminTrainingCourses.tsx
+  const TRAINING_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbJQxqKrmcfxwbrakC01PjIZjbz--P8wbKso7BhEhxivN6IKOY935dQJ3BNEGl0HRsH1w/exec';
+  const jash_course_count="https://script.google.com/macros/s/AKfycbz7Q9gIvxRBKT5TpwJDwOOtHAB7QBvbHkVxLyvbe09vRjfofxPcOt8UVbR6jJ0ZMJuzGg/exec";
+
+
+
+
   const profileRef = useRef<HTMLDivElement>(null);
   const [isExporting, setIsExporting] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -114,6 +116,8 @@ const AdminAnalytics = () => {
 
   // Fetch employees from API
   const fetchEmployees = async () => {
+        setLoading(true);
+
     try {
       const response = await fetch(`${EMPLOYEE_API_URL}?type=employeeList`);
       const data = await response.json();
@@ -123,229 +127,194 @@ const AdminAnalytics = () => {
       console.error('Error fetching employees:', error);
       setEmployees([]);
     }
+     finally {
+      setLoading(false); // End spinner
+    }
+
   };
-
-  // Fetch timesheet data for selected employee, month, and year
-  const fetchTimesheetData = async (empId: string, month: string, year: string) => {
-    if (!empId) return;
+  // Update fetchCompletedCourseCount function
+const fetchCompletedCourseCount = async (empId: string, month: string, year: string) => {
+  try {
+    const response = await fetch(
+      `${jash_course_count}?employeeId=${encodeURIComponent(empId)}&monthOrAll=${encodeURIComponent(month)}&year=${encodeURIComponent(year)}`
+    );
+    const data = await response.json();
     
-    try {
-      const response = await fetch(`${EMPLOYEE_API_URL}?type=timesheet&empId=${encodeURIComponent(empId)}`);
-      const data = await response.json();
+    if (month === "All Months") {
+      // For quarterly view, sum up the quarters
+      const quarterData = data as { Q1: number; Q2: number; Q3: number; Q4: number };
+      setCompletedCount(Object.values(quarterData).reduce((sum, count) => sum + count, 0));
       
-      let columns = [];
-      let rows = [];
+      // Update weekly data with quarterly course counts
+      setWeeklyData(prevData => prevData.map((week, index) => {
+        const quarter = `Q${index + 1}`;
+        return {
+          ...week,
+          coursesCompleted: quarterData[quarter as keyof typeof quarterData] || 0
+        };
+      }));
+    } else {
+      const monthCount = data as number;
+      setCompletedCount(monthCount);
       
-      if (data.columns && data.rows) {
-        columns = data.columns;
-        rows = data.rows;
-      } else if (Array.isArray(data) && data.length > 0 && Array.isArray(data[0])) {
-        columns = data[0];
-        rows = data.slice(1);
-      }
+      // Distribute the monthly count across weeks proportionally
+      // For simplicity, we'll divide it equally among the weeks
+      const weeklyCount = Math.floor(monthCount / 4);
+      const remainder = monthCount % 4;
+      
+      setWeeklyData(prevData => prevData.map((week, index) => ({
+        ...week,
+        coursesCompleted: weeklyCount + (index < remainder ? 1 : 0)
+      })));
+    }
+  } catch (error) {
+    console.error('Error fetching completed course count:', error);
+    setCompletedCount(0);
+  }
+};
+  // Fetch timesheet data for selected employee, month, and year
+// Fetch timesheet entries for an employee
+const fetchTimesheetData = async (empId: string, month: string, year: string) => {
+  if (!empId) return [];
 
-      // Parse timesheet entries
-      const entries: TimesheetEntry[] = [];
-      rows.forEach((row: string[]) => {
-        row.forEach((cell: string, colIdx: number) => {
-          if (cell && typeof cell === 'string' && cell.trim() !== '') {
-            const date = columns[colIdx];
-            const cellEntries = cell.includes('||') ? cell.split('||') : [cell];
-            
-            cellEntries.forEach(entry => {
-              const parts = entry.split('|').map(s => s.trim());
-              if (parts.length >= 4) {
-                const [project, task, start, end] = parts;
-                
-                // Calculate hours
-                const parseTime = (t: string) => {
-                  const [h, m, s] = t.split(':').map(Number);
-                  return h * 60 + m + (s ? s / 60 : 0);
-                };
-                const startMins = parseTime(start);
-                const endMins = parseTime(end);
-                let hours = (endMins - startMins) / 60;
-                if (hours < 0) hours += 24;
-                hours = Math.round(hours * 100) / 100; // Round to 2 decimal places
-                
-                entries.push({
-                  date,
-                  project,
-                  task,
-                  start,
-                  end,
-                  hours
-                });
-              }
-            });
-          }
+  try {
+    const response = await fetch(
+      `${EMPLOYEE_API_URL}?type=timesheet&empId=${encodeURIComponent(empId)}`
+    );
+    const data = await response.json();
+
+    let columns: string[] = [];
+    let rows: string[][] = [];
+
+    if (data.columns && data.rows) {
+      columns = data.columns;
+      rows = data.rows;
+    } else if (Array.isArray(data) && Array.isArray(data[0])) {
+      columns = data[0];
+      rows = data.slice(1);
+    }
+
+    const entries: TimesheetEntry[] = [];
+
+    rows.forEach((row) => {
+      row.forEach((cell, colIdx) => {
+        if (!cell || typeof cell !== "string" || !cell.trim()) return;
+
+        const date = columns[colIdx];
+        const cellEntries = cell.includes("||") ? cell.split("||") : [cell];
+
+        cellEntries.forEach((entry) => {
+          const [project, task, start, end] = entry.split("|").map((s) => s.trim());
+          if (!project || !task || !start || !end) return;
+
+          const parseTime = (t: string) => {
+            const [h, m, s] = t.split(":").map(Number);
+            return h * 60 + m + (s ? s / 60 : 0);
+          };
+
+          let hours = (parseTime(end) - parseTime(start)) / 60;
+          if (hours < 0) hours += 24;
+          hours = Math.round(hours * 100) / 100;
+
+          entries.push({ date, project, task, start, end, hours });
         });
       });
+    });
 
-      // Filter entries by selected month and year
-      const filteredEntries = entries.filter(entry => {
-        const entryDate = new Date(entry.date);
-        const entryMonth = entryDate.toLocaleString('default', { month: 'long' });
-        const entryYear = entryDate.getFullYear().toString();
-        
-        // If "All Months" is selected, only filter by year
-        if (month === 'All Months') {
-          return entryYear === year;
-        }
-        
-        return entryMonth === month && entryYear === year;
+    // Filter by month/year
+    const filtered = entries.filter((entry) => {
+      const entryDate = new Date(entry.date);
+      const entryYear = entryDate.getFullYear().toString();
+      if (month === "All Months") return entryYear === year;
+
+      const entryMonth = entryDate.toLocaleString("default", { month: "long" });
+      return entryMonth === month && entryYear === year;
+    });
+
+    setTimesheetEntries(filtered);
+    return filtered;
+  } catch (err) {
+    console.error("Error fetching timesheet data:", err);
+    setTimesheetEntries([]);
+    return [];
+  }
+};
+
+// Generate data for chart
+const generateData = useCallback(
+  (entries: TimesheetEntry[], courses: Enrollment[], month: string, year: string): WeeklyData[] => {
+    if (month === "All Months") {
+      const data: WeeklyData[] = [
+        { week: "Q1 (Jan–Mar)", hours: 0, coursesCompleted: 0 },
+        { week: "Q2 (Apr–Jun)", hours: 0, coursesCompleted: 0 },
+        { week: "Q3 (Jul–Sep)", hours: 0, coursesCompleted: 0 },
+        { week: "Q4 (Oct–Dec)", hours: 0, coursesCompleted: 0 },
+      ];
+
+      entries.forEach((e) => {
+        const quarter = Math.floor(new Date(e.date).getMonth() / 3);
+        data[quarter].hours += e.hours;
       });
 
-      setTimesheetEntries(filteredEntries);
-      return filteredEntries;
-    } catch (error) {
-      console.error('Error fetching timesheet data:', error);
-      setTimesheetEntries([]);
-      return [];
+      data.forEach((q) => (q.hours = Math.round(q.hours * 100) / 100));
+      return data;
+    }
+
+    const weeks: WeeklyData[] = [
+      { week: "Week 1", hours: 0, coursesCompleted: 0 },
+      { week: "Week 2", hours: 0, coursesCompleted: 0 },
+      { week: "Week 3", hours: 0, coursesCompleted: 0 },
+      { week: "Week 4", hours: 0, coursesCompleted: 0 },
+    ];
+
+    entries.forEach((e) => {
+      const weekIndex = Math.min(Math.floor((new Date(e.date).getDate() - 1) / 7), 3);
+      weeks[weekIndex].hours += e.hours;
+    });
+
+    weeks.forEach((w) => (w.hours = Math.round(w.hours * 100) / 100));
+    return weeks;
+  },
+  []
+);
+
+// Load employee data when selection changes
+useEffect(() => {
+  const loadEmployeeData = async () => {
+    if (!selectedEmployee || !selectedMonth || !selectedYear) return;
+
+    setActionLoading(true);
+    try {
+      const timesheetEntries = await fetchTimesheetData(selectedEmployee, selectedMonth, selectedYear);
+      
+      // First generate data with hours only
+      const chartData = generateData(timesheetEntries, [], selectedMonth, selectedYear);
+      setWeeklyData(chartData);
+      
+      // Then fetch and update course counts
+      await fetchCompletedCourseCount(selectedEmployee, selectedMonth, selectedYear);
+      
+      setCurrentEmployee(employees.find((emp) => emp.id === selectedEmployee) || null);
+    } catch (err) {
+      console.error("Error loading employee data:", err);
+    }finally {
+      setActionLoading(false); // stop specific loading state
     }
   };
 
-  // Generate weekly data from timesheet entries and completed courses
-  const generateWeeklyData = useCallback((entries: TimesheetEntry[], courses: Enrollment[], month: string, year: string): WeeklyData[] => {
-    // For "All Months", show monthly data instead of weekly
-    if (month === 'All Months') {
-      const monthlyData: WeeklyData[] = [
-        { week: 'Q1 (Jan-Mar)', hours: 0, coursesCompleted: 0 },
-        { week: 'Q2 (Apr-Jun)', hours: 0, coursesCompleted: 0 },
-        { week: 'Q3 (Jul-Sep)', hours: 0, coursesCompleted: 0 },
-        { week: 'Q4 (Oct-Dec)', hours: 0, coursesCompleted: 0 },
-      ];
+  loadEmployeeData();
+}, [selectedEmployee, selectedMonth, selectedYear, employees]);
 
-      entries.forEach(entry => {
-        const entryDate = new Date(entry.date);
-        const entryMonth = entryDate.getMonth(); // 0-11
-        const quarterIndex = Math.floor(entryMonth / 3);
-        monthlyData[quarterIndex].hours += entry.hours;
-      });
+// Fetch employees on mount
+useEffect(() => {
+  fetchEmployees();
+}, []); // Empty dependency array means this runs once when component mounts
 
-      // Round hours to 2 decimal places
-      monthlyData.forEach(quarter => {
-        quarter.hours = Math.round(quarter.hours * 100) / 100;
-      });
+// Totals
+const totalHours = Math.round(weeklyData.reduce((sum, w) => sum + w.hours, 0) * 100) / 100;
+const totalCourses = weeklyData.reduce((sum, w) => sum + w.coursesCompleted, 0);
+const avgWeeklyHours = Math.round((totalHours / 4) * 100) / 100;
 
-      // Calculate courses completed by quarter using end date
-      courses.forEach(course => {
-        if (!course.completedDate) return;
-        const endDate = new Date(course.completedDate);
-        if (endDate.getFullYear() === parseInt(year)) {
-          const courseMonth = endDate.getMonth();
-          const quarterIndex = Math.floor(courseMonth / 3);
-          monthlyData[quarterIndex].coursesCompleted++;
-        }
-      });
-
-      return monthlyData;
-    }
-
-    // Regular weekly data for specific month
-    const weeks: WeeklyData[] = [
-      { week: 'Week 1', hours: 0, coursesCompleted: 0 },
-      { week: 'Week 2', hours: 0, coursesCompleted: 0 },
-      { week: 'Week 3', hours: 0, coursesCompleted: 0 },
-      { week: 'Week 4', hours: 0, coursesCompleted: 0 },
-    ];
-
-    // Calculate hours by week
-    entries.forEach(entry => {
-      const entryDate = new Date(entry.date);
-      const dayOfMonth = entryDate.getDate();
-      const weekIndex = Math.min(Math.floor((dayOfMonth - 1) / 7), 3);
-      weeks[weekIndex].hours += entry.hours;
-    });
-
-    // Round hours to 2 decimal places
-    weeks.forEach(week => {
-      week.hours = Math.round(week.hours * 100) / 100;
-    });
-
-    // Calculate courses completed by week using end date
-    const monthIndex = months.findIndex(m => m === month) - 1; // -1 because of "All Months" at index 0
-    const coursesInMonth = courses.filter(course => {
-      if (!course.completedDate) return false;
-      const endDate = new Date(course.completedDate);
-      return endDate.getMonth() === monthIndex && endDate.getFullYear() === parseInt(year);
-    });
-
-    // Distribute courses across weeks (based on end date week)
-    coursesInMonth.forEach(course => {
-      const endDate = new Date(course.completedDate!);
-      const dayOfMonth = endDate.getDate();
-      const weekIndex = Math.min(Math.floor((dayOfMonth - 1) / 7), 3);
-      weeks[weekIndex].coursesCompleted++;
-    });
-
-    return weeks;
-  }, []);
-
-  // Fetch employees and enrollments on component mount
-  useEffect(() => {
-    const loadInitialData = async () => {
-      setLoading(true);
-      await fetchEmployees();
-      await fetchEnrollments();
-      setLoading(false);
-    };
-    loadInitialData();
-  }, []);
-
-  // Fetch data when employee, month, or year changes
-  useEffect(() => {
-    const loadEmployeeData = async () => {
-      if (!selectedEmployee || !selectedMonth || !selectedYear) return;
-      setLoading(true);
-      try {
-        // Fetch timesheet
-        const timesheetEntries = await fetchTimesheetData(selectedEmployee, selectedMonth, selectedYear);
-        // Filter enrollments for selected employee and month/year using completedDate
-        let filteredCourses: Enrollment[] = [];
-        const employeeName = employees.find(emp => emp.id === selectedEmployee)?.name;
-        if (selectedMonth === 'All Months') {
-          filteredCourses = enrollments.filter(e =>
-            e.employee === employeeName &&
-            e.completedDate && new Date(e.completedDate).getFullYear().toString() === selectedYear
-          );
-        } else {
-          const monthIndex = months.findIndex(m => m === selectedMonth) - 1;
-          filteredCourses = enrollments.filter(e => {
-            if (e.employee !== employeeName) return false;
-            if (!e.completedDate) return false;
-            const date = new Date(e.completedDate);
-            return date.getMonth() === monthIndex && date.getFullYear().toString() === selectedYear;
-          });
-        }
-        // Generate weekly data from fetched data
-        const weeklyData = generateWeeklyData(timesheetEntries || [], filteredCourses, selectedMonth, selectedYear);
-        setWeeklyData(weeklyData);
-        // Find current employee details
-        const employee = employees.find(emp => emp.id === selectedEmployee);
-        setCurrentEmployee(employee || null);
-      } catch (error) {
-        console.error('Error loading employee data:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadEmployeeData();
-  }, [selectedEmployee, selectedMonth, selectedYear, employees, enrollments, generateWeeklyData]);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
-        setIsProfileOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const totalHours = Math.round(weeklyData.reduce((sum, week) => sum + week.hours, 0) * 100) / 100;
-  const totalCourses = weeklyData.reduce((sum, week) => sum + week.coursesCompleted, 0);
-  const avgWeeklyHours = Math.round((totalHours / 4) * 100) / 100;
 
   const handleExportPDF = async () => {
     if (!selectedEmployee || !selectedMonth || !selectedYear || 
@@ -472,6 +441,13 @@ const AdminAnalytics = () => {
 
   return (
     <div ref={contentRef} className="min-h-screen bg-gradient-to-br from-background via-muted/20 to-primary/5">
+      {actionLoading && (
+  <div className="fixed inset-0 bg-black/40 z-[9999] flex flex-col items-center justify-center gap-3">
+    <Loader2 className="h-8 w-8 text-green-500 animate-spin" />
+    <span className="text-green-200 font-semibold">Processing...</span>
+  </div>
+)}
+
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-border px-6 py-4 flex justify-between items-center">
         <div className="flex items-center gap-3">
@@ -525,6 +501,17 @@ const AdminAnalytics = () => {
           </button>
         </div>
       </header>
+      {/* Loading Spinner */}
+          <div className="flex-1 flex flex-col">
+            {loading ? (
+              <div className="flex min-h-screen items-center justify-center">
+                <div className="flex flex-col items-center">
+                <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
+                <span className="text-green-700 font-semibold text-lg">Loading Analytics...</span>
+              </div>
+            </div>
+            ) : (
+              <>
 
       {/* Controls Section */}
       <div className="px-8 py-6 bg-card border-b border-border export-controls">
@@ -631,7 +618,6 @@ const AdminAnalytics = () => {
                   )}
                 </div>
               </div>
-              
               {/* Key Metrics */}
               <div className="flex gap-6">
                 <div className="text-center px-4 py-2 bg-secondary rounded-lg border border-border">
@@ -641,15 +627,13 @@ const AdminAnalytics = () => {
                   </div>
                   <div className="text-2xl font-bold text-card-foreground">{totalHours}</div>
                 </div>
-                
                 <div className="text-center px-4 py-2 bg-secondary rounded-lg border border-border">
                   <div className="flex items-center justify-center gap-1 mb-1">
                     <Award className="h-4 w-4 text-primary" />
                     <span className="text-xs font-medium text-primary">COURSES</span>
                   </div>
-                  <div className="text-2xl font-bold text-card-foreground">{totalCourses}</div>
+                  <div className="text-2xl font-bold text-card-foreground">{completedCount}</div>
                 </div>
-
                 <div className="text-center px-4 py-2 bg-secondary rounded-lg border border-border">
                   <div className="flex items-center justify-center gap-1 mb-1">
                     <TrendingUp className="h-4 w-4 text-primary" />
@@ -661,6 +645,7 @@ const AdminAnalytics = () => {
             </div>
           </CardHeader>
         </Card>
+
 
         {/* Professional Weekly Performance Chart */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -876,6 +861,9 @@ const AdminAnalytics = () => {
           100% { opacity: 1; }
         }
       `}</style>
+      </>
+            )};
+    </div>
     </div>
   );
 };

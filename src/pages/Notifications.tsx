@@ -21,6 +21,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import clsx from 'clsx';
 import RequireLogin from '@/components/ui/RequireLogin';
 import NotAuthorized from './NotAuthorized';
+import { Loader2 } from 'lucide-react';
+
 
 const tabs = [
   { id: 'all', label: 'All' },
@@ -51,9 +53,12 @@ const Notifications = () => {
   const [selectedMessage, setSelectedMessage] = useState<Notification | null>(null);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
   const fetchNotifications = async () => {
+        setLoading(true);
+
     try {
       const profile = localStorage.getItem("employeeProfile");
       const empId = profile ? JSON.parse(profile).EMP_ID?.toString() : null;
@@ -72,6 +77,7 @@ const Notifications = () => {
       }));
 
       setNotifications(allNotifs);
+      setLoading(false);
     } catch (err) {
       console.error("Failed to fetch notifications:", err);
     }
@@ -153,85 +159,108 @@ const Notifications = () => {
           </button>
         </div>
       </header>
+      
 
       {/* Main Content */}
-      <main className="max-w-4xl mx-auto py-8 px-4">
-        {/* Tabs */}
-        <div className="flex space-x-4 border-b border-gray-200 mb-6 pb-2">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => {
-                setTab(t.id);
-                setSelectedMessage(null);
-              }}
+      <main className="max-w-4xl mx-auto py-8 px-4 flex-1 flex flex-col">
+  {loading ? (
+    <div className="flex min-h-screen items-center justify-center">
+      <div className="flex flex-col items-center">
+        <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
+        <span className="text-green-700 font-semibold text-lg">
+          Loading notifications...
+        </span>
+      </div>
+    </div>
+  ) : (
+    <>
+      {/* Tabs */}
+      <div className="flex space-x-4 border-b border-gray-200 mb-6 pb-2">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => {
+              setTab(t.id);
+              setSelectedMessage(null);
+            }}
+            className={clsx(
+              'pb-2 font-medium text-sm',
+              tab === t.id
+                ? 'text-green-600 border-b-2 border-green-600'
+                : 'text-gray-600 hover:text-green-600'
+            )}
+          >
+            {t.label} Messages
+          </button>
+        ))}
+      </div>
+
+      {/* Message List or Detail View */}
+      {selectedMessage ? (
+        <Card className="shadow-md bg-white p-6 relative">
+          <button
+            onClick={() => setSelectedMessage(null)}
+            className="absolute top-4 right-4 p-1 text-gray-500 hover:text-red-500"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div className="flex items-center gap-4 mb-4">
+            <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
+              <Mail className="text-blue-600 w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-lg font-semibold text-gray-900">
+                {selectedMessage.REQUEST_TYPE}
+              </h3>
+              <p className="text-sm text-gray-500">
+                {new Date(selectedMessage.DATE).toLocaleString()}
+              </p>
+            </div>
+          </div>
+          <p className="text-gray-800 leading-relaxed">
+            {selectedMessage.EMP_NAME} {selectedMessage.REQUEST_TYPE}
+          </p>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {filteredNotifications.map((n) => (
+            <Card
+              key={n.REQUEST_ID}
+              onClick={() => handleOpenMessage(n)}
               className={clsx(
-                'pb-2 font-medium text-sm',
-                tab === t.id ? 'text-green-600 border-b-2 border-green-600' : 'text-gray-600 hover:text-green-600'
+                'cursor-pointer transition-shadow shadow-sm hover:shadow-md',
+                n.ACTION === 'seen' ? 'bg-white' : 'bg-green-50'
               )}
             >
-              {t.label} Messages
-            </button>
+              <CardContent className="flex gap-4 p-5">
+                <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
+                  <Mail className="text-blue-600 w-5 h-5" />
+                </div>
+                <div className="flex-1">
+                  <p className="font-semibold text-gray-800">
+                    {n.REQUEST_TYPE}
+                  </p>
+                  <p className="text-sm text-gray-700 mt-1 truncate">
+                    {n.EMP_NAME} {n.REQUEST_TYPE}
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    {new Date(n.DATE).toLocaleString()}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
           ))}
-        </div>
-
-        {/* Message List or Detail View */}
-        {selectedMessage ? (
-          <Card className="shadow-md bg-white p-6 relative">
-            <button
-              onClick={() => setSelectedMessage(null)}
-              className="absolute top-4 right-4 p-1 text-gray-500 hover:text-red-500"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-4 mb-4">
-              <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
-                <Mail className="text-blue-600 w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold text-gray-900">{selectedMessage.REQUEST_TYPE}</h3>
-                <p className="text-sm text-gray-500">
-                  {new Date(selectedMessage.DATE).toLocaleString()}
-                </p>
-              </div>
-            </div>
-            <p className="text-gray-800 leading-relaxed">
-              {selectedMessage.EMP_NAME} {selectedMessage.REQUEST_TYPE}
+          {filteredNotifications.length === 0 && (
+            <p className="text-gray-500 text-center py-10">
+              No {tab} messages available.
             </p>
-          </Card>
-        ) : (
-          <div className="space-y-4">
-            {filteredNotifications.map((n) => (
-              <Card
-                key={n.REQUEST_ID}
-                onClick={() => handleOpenMessage(n)}
-                className={clsx(
-                  'cursor-pointer transition-shadow shadow-sm hover:shadow-md',
-                  n.ACTION === 'seen' ? 'bg-white' : 'bg-green-50'
-                )}
-              >
-                <CardContent className="flex gap-4 p-5">
-                  <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
-                    <Mail className="text-blue-600 w-5 h-5" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="font-semibold text-gray-800">{n.REQUEST_TYPE}</p>
-                    <p className="text-sm text-gray-700 mt-1 truncate">
-                      {n.EMP_NAME} {n.REQUEST_TYPE}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      {new Date(n.DATE).toLocaleString()}
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-            {filteredNotifications.length === 0 && (
-              <p className="text-gray-500 text-center py-10">No {tab} messages available.</p>
-            )}
-          </div>
-        )}
-      </main>
+          )}
+        </div>
+      )}
+    </>
+  )}
+</main>
+
     </div>
   );
 };

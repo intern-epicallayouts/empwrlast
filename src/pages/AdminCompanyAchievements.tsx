@@ -8,6 +8,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useNavigate } from 'react-router-dom';
 import RequireLogin from '@/components/ui/RequireLogin';
 import NotAuthorized from './NotAuthorized';
+import { Loader2 } from 'lucide-react';
+
 interface Achievement {
   text: ReactNode;
   no: number;
@@ -43,11 +45,16 @@ const AdminCompanyAchievements = () => {
   const navigate = useNavigate();
   const [thumbnailUrl, setThumbnailUrl] = useState<string>('');
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  
 
 
   // Fetch achievements and decode images
   useEffect(() => {
     const fetchAchievements = async () => {
+      setLoading(true);
       try {
         const res = await fetch(`${WEB_APP_URL}?action=getAllAchievements`);
         const data: Achievement[] = await res.json();
@@ -71,7 +78,7 @@ const AdminCompanyAchievements = () => {
         }
       }));
 
-
+        setLoading(false);
         setAchievements(updated);
       } catch (err) {
         console.error("Failed to fetch achievements:", err);
@@ -113,6 +120,7 @@ const AdminCompanyAchievements = () => {
   const deleteAchievement = async (link: string, index: number) => {
     if (!window.confirm("Are you sure you want to delete this achievement?")) return;
     try {
+      setActionLoading(true);
       await fetch(WEB_APP_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -122,12 +130,16 @@ const AdminCompanyAchievements = () => {
     } catch (err) {
       console.error("Delete failed:", err);
     }
+    finally {
+    setActionLoading(false); // ✅ End loading
+  }
   };
 
   // Add new achievement
   const handleAddAchievement = async () => {
     if (!newAchievement.title || !newAchievement.text || !newAchievement.file) return;
     try {
+      setActionLoading(true);
       const result = await uploadAchievement({
         title: newAchievement.title,
         text: newAchievement.text,
@@ -139,6 +151,9 @@ const AdminCompanyAchievements = () => {
       }
     } catch (err) {
       console.error("Upload failed:", err);
+    }
+    finally {
+    setActionLoading(false);
     }
   };
 
@@ -213,13 +228,16 @@ const fetchThumbnail = async () => {
     alert("Please select an image first.");
     return;
   }
+  setActionLoading(true);
 
+   
   const reader = new FileReader();
 
   reader.onload = async () => {
     const base64 = (reader.result as string).split(',')[1];
 
     try {
+      setActionLoading(true);
       const res = await fetch(WEB_APP_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -242,6 +260,9 @@ const fetchThumbnail = async () => {
     } catch (err) {
       console.error("Thumbnail upload error:", err);
     }
+    finally {
+      setActionLoading(false); // ✅ End loading
+    }
   };
 
   reader.readAsDataURL(thumbnailFile);
@@ -250,6 +271,14 @@ const fetchThumbnail = async () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-muted/20 to-admin-primary/5">
+      {actionLoading && (
+      <div className="fixed inset-0 bg-black/40 z-[9999] flex items-center justify-center">
+        <div className="bg-white p-6 rounded-lg flex flex-col items-center gap-3 shadow-lg">
+          <Loader2 className="h-8 w-8 text-green-600 animate-spin" />
+          <span className="text-green-700 font-semibold">Processing...</span>
+        </div>
+      </div>
+    )}
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-gray-200 px-6 py-4 flex justify-between items-center">
               <div className="flex items-center gap-3">
@@ -305,6 +334,17 @@ const fetchThumbnail = async () => {
                 </button>
               </div>
             </header>
+            {/* Loading Spinner */}
+                <div className="flex-1 flex flex-col">
+                  {loading ? (
+                    <div className="flex min-h-screen items-center justify-center">
+                      <div className="flex flex-col items-center">
+                      <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
+                      <span className="text-green-700 font-semibold text-lg">Loading achievements...</span>
+                    </div>
+                  </div>
+                  ) : (
+                    <>
 
       {/* Cover Section */}
 <section className="relative h-[70vh] w-full flex items-center justify-center overflow-hidden">
@@ -373,6 +413,8 @@ const fetchThumbnail = async () => {
       alert("Please select an image.");
       return;
     }
+    setActionLoading(true);
+
 
     const reader = new FileReader();
     reader.onload = async () => {
@@ -401,6 +443,9 @@ const fetchThumbnail = async () => {
       } catch (err) {
         console.error("Upload error:", err);
         alert("Something went wrong.");
+      }
+       finally {
+        setActionLoading(false); // ✅ Stop overlay spinner
       }
     };
 
@@ -612,7 +657,11 @@ const fetchThumbnail = async () => {
           </Card>
         </div>
       </div>
+      </>
+      )}
     </div>
+    </div>
+    
   );
 };
 

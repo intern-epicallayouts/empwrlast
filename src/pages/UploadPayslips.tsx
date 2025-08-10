@@ -33,6 +33,7 @@ import RequireLogin from '@/components/ui/RequireLogin';
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbybouMUQgNP-l6e7QPjM4fppSZ7nwzCaMFameWAzjJYgOE09kYqUzlVQUPYQ9DlWI-r5w/exec";
 import { Dialog } from '@headlessui/react';
 
+
 // Hybrid request function - use JSONP for all requests, but handle large files differently
 function makeRequest(params: Record<string, string>, callback: (data: any) => void) {
   const isFileUpload = params.action === 'uploadDocument' || params.action === 'uploadPayslip';
@@ -392,15 +393,22 @@ const UploadPayslips = () => {
                 action: 'unseen',
               });
 
-              // Decrement DOCUMENT count in ADMIN_COUNT
-              fetch('https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  action: 'decrement',
-                  sheetId: '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w',
-                  type: 'DOCUMENT'
-                })
+              // Decrement DOCUMENT count in ADMIN_COUNT using JSONP
+              const adminCountSheetId = '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w';
+              const callbackName = 'decrementDocCallback_' + Date.now();
+              const decrementUrl = `https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec?action=decrement&sheetId=${adminCountSheetId}&type=DOCUMENT&callback=${callbackName}`;
+              new Promise((resolve, reject) => {
+                (window as any)[callbackName] = (data: any) => {
+                  delete (window as any)[callbackName];
+                  resolve(data);
+                };
+                const script = document.createElement('script');
+                script.src = decrementUrl;
+                script.onerror = (err) => {
+                  delete (window as any)[callbackName];
+                  reject(err);
+                };
+                document.body.appendChild(script);
               });
 
               // Immediately add to approved documents list (at the beginning for reverse order)
@@ -487,6 +495,24 @@ const UploadPayslips = () => {
           requestType: 'Document Rejected',
           empId: req.empId,
           action: 'unseen',
+        });
+
+        // Decrement DOCUMENT count in ADMIN_COUNT using JSONP
+        const adminCountSheetId = '1WGvnJUF5n1ZoKHk5y8DzztYSuKhuNJBb-mquGwiRZ1w';
+        const callbackName = 'decrementDocCallback_' + Date.now();
+        const decrementUrl = `https://script.google.com/macros/s/AKfycbwfusT-gFYnKB-njTy4YJqWeq9wdPiDigYcfdxdneongKxjs6E6yPjVls_XK8rLfz7w/exec?action=decrement&sheetId=${adminCountSheetId}&type=DOCUMENT&callback=${callbackName}`;
+        new Promise((resolve, reject) => {
+          (window as any)[callbackName] = (data: any) => {
+            delete (window as any)[callbackName];
+            resolve(data);
+          };
+          const script = document.createElement('script');
+          script.src = decrementUrl;
+          script.onerror = (err) => {
+            delete (window as any)[callbackName];
+            reject(err);
+          };
+          document.body.appendChild(script);
         });
 
         // Update local state after successful backend update
@@ -635,14 +661,19 @@ const UploadPayslips = () => {
         </div>
         <div className="flex items-center space-x-6">
           <span className="text-lg font-semibold text-green-700">EMPWR</span>
-          <Bell className="h-5 w-5 text-green-700" />
+          <button
+                      onClick={() => navigate('/admin/notifications')}
+                      className="relative text-primary hover:text-primary/80"
+                    >
+                      <Bell className="h-5 w-5" />
+                    </button>
           <div className="relative group">
             <button className="w-10 h-10 flex items-center justify-center hover:bg-green-100 rounded-full transition" title="User Menu" aria-label="User Menu">
               <User className="w-5 h-5 text-green-700" />
             </button>
             <div className="absolute right-0 mt-2 w-44 bg-white shadow-xl rounded-md opacity-0 group-hover:opacity-100 group-hover:translate-y-1 transform transition-all duration-200 z-50">
               <button
-                onClick={() => navigate('/profile')}
+                onClick={() => navigate('/admin/profile')}
                 className="w-full px-4 py-2 text-left hover:bg-green-50 flex items-center gap-2"
               >
                 <UserCircle className="w-4 h-4 text-green-600" />
