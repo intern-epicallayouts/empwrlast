@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Lock, Eye, EyeOff, CheckCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
-const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbxstQLvEdnF0kzSI7ZwJJTm60F2-eSUDi7bKcVjo7x0Ub_aQzXdh1NQ69VGMWYQQY0n/exec';
+const GAS_ENDPOINT = 'https://script.google.com/macros/s/AKfycbzn9ud-5rtzFNj1zxIcPLFAIMjwygxyYTSHiY4BcPAZpG-17NfL-UsJTmOEfe-LoyB9qw/exec';
 
 const ChangePassword = () => {
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -19,6 +19,23 @@ const ChangePassword = () => {
     newPassword: '',
     confirmPassword: '',
   });
+  // Employee dropdown state
+  const [employees, setEmployees] = useState<{ id: string; name: string }[]>([]);
+  const [loadingEmployees, setLoadingEmployees] = useState(false);
+  React.useEffect(() => {
+    setLoadingEmployees(true);
+    fetch('https://script.google.com/macros/s/AKfycbxeKUf-9LFaMvH8tBa9jGuTMz5_h1Uk9N85cjtdNeyl1xLn16bDZqBZZPHonj-6Ba94_w/exec?type=employeeList')
+      .then((res) => res.json())
+      .then((data) => {
+        // Only include employees whose state is 'active'
+        const filtered = Array.isArray(data)
+          ? data.filter(emp => (emp.STATE || emp.state || '').toLowerCase() === 'active')
+          : [];
+        setEmployees(filtered);
+        setLoadingEmployees(false);
+      })
+      .catch(() => setLoadingEmployees(false));
+  }, []);
 
   const handleChange = (field: string, value: string) =>
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -110,15 +127,22 @@ const ChangePassword = () => {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* Employee ID */}
+            {/* Employee Dropdown */}
             <div className="space-y-2">
-              <Label htmlFor="employeeId">Employee ID</Label>
-              <Input
+              <Label htmlFor="employeeId">Employee</Label>
+              <select
                 id="employeeId"
                 value={formData.employeeId}
-                onChange={(e) => handleChange('employeeId', e.target.value)}
+                onChange={e => handleChange('employeeId', e.target.value)}
                 required
-              />
+                className="w-full border rounded px-3 py-2"
+                disabled={loadingEmployees}
+              >
+                <option value="">{loadingEmployees ? 'Loading employees...' : 'Select Employee'}</option>
+                {employees.map(emp => (
+                  <option key={emp.id} value={emp.id}>{emp.name} ({emp.id})</option>
+                ))}
+              </select>
             </div>
 
             {/* New Password */}

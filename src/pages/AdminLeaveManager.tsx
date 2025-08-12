@@ -48,6 +48,23 @@ const AdminLeaveManager = () => {
   const [holidays, setHolidays] = useState([]);
   const [compLeaves, setCompLeaves] = useState([]);
   const [compForm, setCompForm] = useState({ empId: '', leaves: '' });
+  const [employees, setEmployees] = useState<{ id: string; name: string }[]>([]);
+  const [loadingEmployees, setLoadingEmployees] = useState(false);
+  // Fetch employee list for dropdown
+  useEffect(() => {
+    setLoadingEmployees(true);
+    fetch('https://script.google.com/macros/s/AKfycbxeKUf-9LFaMvH8tBa9jGuTMz5_h1Uk9N85cjtdNeyl1xLn16bDZqBZZPHonj-6Ba94_w/exec?type=employeeList')
+      .then((res) => res.json())
+      .then((data) => {
+        // Only include employees whose state is 'active'
+        const filtered = Array.isArray(data)
+          ? data.filter(emp => (emp.STATE || emp.state || '').toLowerCase() === 'active')
+          : [];
+        setEmployees(filtered);
+        setLoadingEmployees(false);
+      })
+      .catch(() => setLoadingEmployees(false));
+  }, []);
   const [holidayForm, setHolidayForm] = useState({
     title: '',
     fromDate: '',
@@ -398,6 +415,31 @@ const AdminLeaveManager = () => {
     </div>
   );
 
+  // State for selected calendar month/year for holiday/leave display
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth());
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+
+  // Handler for calendar navigation
+  const handleMonthChange = ({ activeStartDate }) => {
+    setSelectedMonth(activeStartDate.getMonth());
+    setSelectedYear(activeStartDate.getFullYear());
+  };
+
+  // Filter holidays for selected month/year
+  const holidaysForMonth = holidays.filter(h => {
+    const d = new Date(formatDate(h.date));
+    return d.getFullYear() === selectedYear && d.getMonth() === selectedMonth;
+  });
+
+  // Filter leaves for holidays in selected month/year
+  const leavesForHoliday = (holidayDate) =>
+    leaveHistory.filter(lh => {
+      const holidayDateStr = formatDate(holidayDate);
+      const fromDate = formatDate(lh.FromDate);
+      const toDate = formatDate(lh.ToDate);
+      return holidayDateStr >= fromDate && holidayDateStr <= toDate;
+    });
+
   return (
     <div className="w-screen h-screen overflow-x-hidden overflow-y-auto bg-gray-50">
       {/* HEADER */}
@@ -492,13 +534,17 @@ const AdminLeaveManager = () => {
           <Card className="p-6 border shadow-md">
             <CardContent className="space-y-4">
               <h2 className="text-lg font-bold text-green-700">Compensation Leave</h2>
-              <input
-                type="text"
-                placeholder="Employee ID"
-                value={compForm.empId}
-                onChange={(e) => setCompForm({ ...compForm, empId: e.target.value })}
+              <select
                 className="w-full border p-2 rounded-md"
-              />
+                value={compForm.empId}
+                onChange={e => setCompForm({ ...compForm, empId: e.target.value })}
+                disabled={loadingEmployees}
+              >
+                <option value="">{loadingEmployees ? 'Loading employees...' : 'Select Employee'}</option>
+                {employees.map(emp => (
+                  <option key={emp.id} value={emp.id}>{emp.name} ({emp.id})</option>
+                ))}
+              </select>
               <input
                 type="number"
                 placeholder="Number of Leaves"
@@ -570,7 +616,12 @@ const AdminLeaveManager = () => {
           <Card className="p-6 border shadow-md">
             <CardContent>
               <h2 className="text-lg font-bold text-green-700 mb-4 text-center">This Month's Holidays</h2>
-              <Calendar tileClassName={tileClassName} className="rounded-xl w-full mb-4" />
+              <Calendar
+                tileClassName={tileClassName}
+                className="rounded-xl w-full mb-4"
+                onActiveStartDateChange={handleMonthChange}
+                activeStartDate={new Date(selectedYear, selectedMonth, 1)}
+              />
               
               {/* Legend */}
               <div className="flex items-center justify-center mb-4">
@@ -581,15 +632,17 @@ const AdminLeaveManager = () => {
               </div>
               
               <div className="text-sm text-gray-800 space-y-2 max-h-20 overflow-y-auto scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-                {holidays
-                  .filter(h => {
-                    const d = new Date(formatDate(h.date));
-                    const now = new Date();
-                    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
-                  })
-                  .map((h, idx) => (
-                    <div key={idx}>{formatDate(h.date)}: {h.title}</div>
-                  ))}
+                {holidaysForMonth.length === 0 ? (
+                  <div className="text-gray-400">No holidays in this month</div>
+                ) : (
+                  holidaysForMonth.map((h, idx) => (
+                    <div key={idx} className="mb-2">
+                      <div className="font-semibold">{formatDate(h.date)}: {h.title}</div>
+                      {/* List employees who took leave on this holiday */}
+                     
+                    </div>
+                  ))
+                )}
               </div>
             </CardContent>
           </Card>

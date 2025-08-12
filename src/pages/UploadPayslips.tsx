@@ -24,7 +24,7 @@ function triggerNotification({ role, requestType, empId, action = "unseen" }) {
   };
   document.body.appendChild(script);
 }
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, User, UserCircle, Home, X } from 'lucide-react';
@@ -32,6 +32,8 @@ import NotAuthorized from './NotAuthorized';
 import RequireLogin from '@/components/ui/RequireLogin';
 const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbybouMUQgNP-l6e7QPjM4fppSZ7nwzCaMFameWAzjJYgOE09kYqUzlVQUPYQ9DlWI-r5w/exec";
 import { Dialog } from '@headlessui/react';
+import { Loader2 } from 'lucide-react';
+
 
 // Hybrid request function - use JSONP for all requests, but handle large files differently
 function makeRequest(params: Record<string, string>, callback: (data: any) => void) {
@@ -199,6 +201,22 @@ function formatDateTime(isoString: string) {
     String(d.getSeconds()).padStart(2, '0');
 }
 
+// Spinner component (animated green partial circle)
+const Spinner = () => (
+  <svg className="h-12 w-12 mx-auto animate-spin" viewBox="0 0 50 50">
+    <circle
+      cx="25"
+      cy="25"
+      r="20"
+      fill="none"
+      stroke="#22c55e"
+      strokeWidth="4"
+      strokeLinecap="round"
+      strokeDasharray="90 60"
+    />
+  </svg>
+);
+
 const UploadPayslips = () => {
   const userEmail = localStorage.getItem('userEmail');
   const userRole = localStorage.getItem('userRole');
@@ -209,6 +227,31 @@ const UploadPayslips = () => {
     return <NotAuthorized />;
   }
   const navigate = useNavigate();
+  // Add state for profile menu
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+  
+
+  // Close menu when clicking outside
+  useEffect(() => {
+    
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(event.target as Node)
+      ) {
+        setShowProfileMenu(false);
+      }
+    }
+    if (showProfileMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+    } else {
+      document.removeEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showProfileMenu]);
   type DocumentRequest = {
     id: string;
     empId: string;
@@ -227,6 +270,28 @@ const UploadPayslips = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState<boolean>(false);
   const [empId, setEmpId] = useState<string>('');
+  const [employees, setEmployees] = useState<{ id: string; name: string }[]>([]);
+  const [loadingEmployees, setLoadingEmployees] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+
+
+  // Fetch employee list for dropdown
+  useEffect(() => {
+        setLoading(true);
+
+    fetch('https://script.google.com/macros/s/AKfycbxeKUf-9LFaMvH8tBa9jGuTMz5_h1Uk9N85cjtdNeyl1xLn16bDZqBZZPHonj-6Ba94_w/exec?type=employeeList')
+      .then((res) => res.json())
+      .then((data) => {
+        // Only include employees whose state is 'active'
+        const filtered = Array.isArray(data)
+          ? data.filter(emp => (emp.STATE || emp.state || '').toLowerCase() === 'active')
+          : [];
+        setEmployees(filtered);
+    setLoading(false);
+      })
+      .catch(() => setLoadingEmployees(false));
+  }, []);
   const [payslipFile, setPayslipFile] = useState<File | null>(null);
   const [recentPayslips, setRecentPayslips] = useState<{ empId: string; fileName: string }[]>([]);
   // Add state for last uploaded payslip and document link
@@ -238,6 +303,7 @@ const UploadPayslips = () => {
   const [isUploadingPayslip, setIsUploadingPayslip] = useState<boolean>(false);
   const [loadingError, setLoadingError] = useState<string>('');
   const [retryCount, setRetryCount] = useState<number>(0);
+  const [actionLoading, setActionLoading] = useState<{ [id: string]: boolean }>({}); // for Accept/Reject buttons
 
   // Fetch all document requests from backend using JSONP
   const fetchData = React.useCallback(() => {
@@ -328,15 +394,7 @@ const UploadPayslips = () => {
     fetchData();
   }, [fetchData]);
 
-  // Debug useEffect to monitor state changes
-  useEffect(() => {
-    console.log('State update - isLoading:', isLoading, 'documentRequests length:', documentRequests.length);
-    if (documentRequests.length > 0) {
-      console.log('Document requests in state:', documentRequests);
-    }
-  }, [isLoading, documentRequests]);
-
-  // Upload and approve document for request using JSONP
+  // When user performs an action, show overall loading
   const handleUploadDocument = () => {
     if (!selectedRequest || !selectedFile) {
       alert('Please select a request and file to upload.');
@@ -346,6 +404,7 @@ const UploadPayslips = () => {
       alert('❌ File too large. Please upload under 5MB.');
       return;
     }
+    setIsLoading(true);
     setUploading(true);
     console.log('Starting document upload for:', selectedRequest);
 
@@ -446,21 +505,23 @@ const UploadPayslips = () => {
               alert('❌ Approval failed: ' + (approveData?.error || 'Unknown error'));
             }
             setUploading(false);
+            setIsLoading(false);
           });
         } else {
           console.error('Upload failed:', uploadData);
           alert('❌ Upload failed: ' + (uploadData?.error || 'Unknown error'));
           setUploading(false);
+          setIsLoading(false);
         }
-      });
+         });
     };
-
+      
     reader.onerror = () => {
       console.error('Error reading file');
       alert('❌ Error reading file. Please try again.');
       setUploading(false);
+      setIsLoading(false);
     };
-
     reader.readAsDataURL(selectedFile);
   };
 
@@ -470,7 +531,8 @@ const UploadPayslips = () => {
       console.error('Missing sheetId in request:', req);
       return;
     }
-
+    setIsLoading(true);
+    setActionLoading((prev) => ({ ...prev, [req.id]: true }));
     // Update the backend first
     makeRequest({
       action: 'rejectDocumentRequest',
@@ -501,6 +563,8 @@ const UploadPayslips = () => {
         console.error('Rejection failed:', rejectData);
         alert('❌ Failed to reject request: ' + (rejectData?.error || 'Unknown error. Please try again.'));
       }
+      setActionLoading((prev) => ({ ...prev, [req.id]: false }));
+      setIsLoading(false);
     });
   };
 
@@ -514,7 +578,7 @@ const UploadPayslips = () => {
       alert('❌ File too large. Max 5MB allowed.');
       return;
     }
-
+    setIsLoading(true);
     setIsUploadingPayslip(true);
     console.log('Starting payslip upload for empId:', empId, 'fileName:', payslipFile.name);
 
@@ -584,6 +648,7 @@ const UploadPayslips = () => {
           alert('❌ Upload failed: ' + (data?.error || 'Unknown error'));
         }
         setIsUploadingPayslip(false);
+        setIsLoading(false);
       });
     };
 
@@ -591,6 +656,7 @@ const UploadPayslips = () => {
       console.error('Error reading payslip file');
       alert('❌ Error reading file. Please try again.');
       setIsUploadingPayslip(false);
+      setIsLoading(false);
     };
 
     reader.readAsDataURL(payslipFile);
@@ -623,44 +689,63 @@ const UploadPayslips = () => {
   );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 to-white">
-      {/* Header */}
-      <header className="w-full bg-white shadow-md border-b px-6 py-4 flex justify-between items-center sticky top-0 z-50">
-        <div className="flex items-center gap-4">
-          <img src="/logos.png" alt="Logo" className="h-10 object-contain" />
-          <div>
-            <p className="text-lg font-bold text-green-700 leading-none">EPICAL LAYOUTS PVT LTD</p>
-            <p className="text-sm text-gray-500">Document Management Panel</p>
-          </div>
-        </div>
-        <div className="flex items-center space-x-6">
-          <span className="text-lg font-semibold text-green-700">EMPWR</span>
-          <Bell className="h-5 w-5 text-green-700" />
-          <div className="relative group">
-            <button className="w-10 h-10 flex items-center justify-center hover:bg-green-100 rounded-full transition" title="User Menu" aria-label="User Menu">
-              <User className="w-5 h-5 text-green-700" />
-            </button>
-            <div className="absolute right-0 mt-2 w-44 bg-white shadow-xl rounded-md opacity-0 group-hover:opacity-100 group-hover:translate-y-1 transform transition-all duration-200 z-50">
+    <div className="min-h-screen bg-gradient-to-br from-green-50 to-white relative">
+      {/* Header always visible */}
+      <header className="bg-white shadow-sm border-b border-gray-200 px-6 py-4 flex justify-between items-center">
+            <div className="flex items-center gap-3">
+              <img src="/logos.png" alt="Logo" className="h-10 w-auto object-contain" />
+              <div>
+                <p className="text-lg font-bold text-green-700 leading-none">EPICAL LAYOUTS PVT LTD</p>
+                <p className="text-base font-semibold text-gray-600">Admin Document Management</p>
+              </div>
+            </div>
+            <div className="flex items-center space-x-6">
+              <span className="text-lg font-bold text-green-700">EMPWR</span>
+              <button onClick={() => navigate('/admin/notifications')} className="text-green-800 hover:text-green-900">
+                <Bell className="h-5 w-5" />
+              </button>
+              <div className="relative">
+                <button
+                  onClick={() => setIsProfileOpen(!isProfileOpen)}
+                  className="w-10 h-10 flex items-center justify-center hover:bg-green-100 rounded-full"
+                >
+                  <User className="w-5 h-5 text-green-700" />
+                </button>
+                {isProfileOpen && (
+                  <div className="absolute right-0 mt-2 w-44 bg-white shadow-lg rounded-lg z-50">
+                    <button
+                      onClick={() => {
+                        navigate('/admin/profile');
+                        setIsProfileOpen(false);
+                      }}
+                      className="w-full px-4 py-2 text-left text-gray-800 hover:bg-green-50 flex items-center gap-2"
+                    >
+                      <UserCircle className="w-4 h-4 text-green-600" />
+                      View Profile
+                    </button>
+                  </div>
+                )}
+              </div>
               <button
-                onClick={() => navigate('/profile')}
-                className="w-full px-4 py-2 text-left hover:bg-green-50 flex items-center gap-2"
+                onClick={() => navigate('/admin')}
+                className="w-10 h-10 flex items-center justify-center text-green-700 hover:bg-green-100 rounded-full"
+                aria-label="Dashboard"
               >
-                <UserCircle className="w-4 h-4 text-green-600" />
-                View Profile
+                <Home className="w-5 h-5" />
               </button>
             </div>
-          </div>
-          <button
-            onClick={() => navigate('/admin')}
-            className="text-green-700 hover:bg-green-100 p-2 rounded-full transition"
-            title="Go to Admin Panel"
-            aria-label="Go to Admin Panel"
-          >
-            <Home className="h-5 w-5" />
-          </button>
-        </div>
-      </header>
-
+          </header>
+          {/* Loading Spinner */}
+          <div className="flex-1 flex flex-col">
+            {loading ? (
+              <div className="flex min-h-screen items-center justify-center">
+                <div className="flex flex-col items-center">
+                <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
+                <span className="text-green-700 font-semibold text-lg">Loading Documents...</span>
+              </div>
+            </div>
+            ) : (
+              <>
       {/* Main */}
       <main className="max-w-7xl mx-auto px-4 py-10">
         {loadingError && (
@@ -693,16 +778,20 @@ const UploadPayslips = () => {
             <h2 className="text-2xl font-bold text-gray-800 mb-4">Upload Payslip</h2>
             <Card className="bg-white rounded-xl p-6 border space-y-4">
               <label htmlFor="empIdInput" className="sr-only">Employee ID</label>
-              <input
+              <select
                 id="empIdInput"
-                type="text"
-                placeholder="Enter Employee ID"
-                value={empId}
-                onChange={(e) => setEmpId(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2"
-                title="Enter Employee ID"
-                aria-label="Enter Employee ID"
-              />
+                value={empId}
+                onChange={e => setEmpId(e.target.value)}
+                disabled={loadingEmployees}
+                title="Select Employee"
+                aria-label="Select Employee"
+              >
+                <option value="">{loadingEmployees ? 'Loading employees...' : 'Select Employee'}</option>
+                {employees.map(emp => (
+                  <option key={emp.id} value={emp.id}>{emp.name} ({emp.id})</option>
+                ))}
+              </select>
               <label htmlFor="payslipFileInput" className="sr-only">Upload Payslip File</label>
               <input
                 id="payslipFileInput"
@@ -716,21 +805,20 @@ const UploadPayslips = () => {
               <button
                 onClick={handlePayslipUpload}
                 disabled={isUploadingPayslip}
-                className="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700 w-full disabled:opacity-50 disabled:cursor-not-allowed"
+                className="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700 w-full disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
               >
-                {isUploadingPayslip ? 'Uploading...' : 'Upload Payslip'}
+                {isUploadingPayslip ? (
+                  <>
+                    <Spinner />
+                    <span className="ml-2">Uploading...</span>
+                  </>
+                ) : 'Upload Payslip'}
               </button>
             </Card>
 
             <h2 className="text-xl font-semibold text-gray-800 mt-10 mb-4">Approved Documents</h2>
             <div className={`bg-white rounded-xl p-4 border transition-all duration-300 ${approvedDocuments.length > 3 ? 'min-h-[350px] max-h-[380px]' : 'min-h-[350px]'}`}>
-              {isLoading ? (
-                <div className="flex flex-col gap-3">
-                  {Array(3).fill(0).map((_, idx) => (
-                    <ApprovedDocumentSkeleton key={idx} />
-                  ))}
-                </div>
-              ) : approvedDocuments.length === 0 ? (
+              {approvedDocuments.length === 0 ? (
                 <p className="text-gray-500">No approved documents yet.</p>
               ) : (
                 <>
@@ -788,13 +876,7 @@ const UploadPayslips = () => {
           <section className="lg:col-span-2">
             <h2 className="text-2xl font-bold text-gray-800 mb-6">Document Requests</h2>
             <div className="space-y-4 mb-6 max-h-[28rem] overflow-y-auto">
-              {isLoading ? (
-                <div className="space-y-4">
-                  {Array(4).fill(0).map((_, idx) => (
-                    <DocumentRequestSkeleton key={idx} />
-                  ))}
-                </div>
-              ) : documentRequests.length === 0 ? (
+              {documentRequests.length === 0 ? (
                 <div className="text-center text-gray-500 text-lg">No pending document requests.</div>
               ) : (
                 documentRequests.map((req) => (
@@ -810,15 +892,27 @@ const UploadPayslips = () => {
                       <div className="flex gap-3">
                         <button
                           onClick={() => setSelectedRequest(req)}
-                          className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 shadow-sm"
+                          className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 shadow-sm flex items-center justify-center"
+                          disabled={!!actionLoading[req.id]}
                         >
-                          Accept
+                          {actionLoading[req.id] ? (
+                            <>
+                              <Spinner />
+                              <span className="ml-2">Processing...</span>
+                            </>
+                          ) : 'Accept'}
                         </button>
                         <button
                           onClick={() => handleReject(req)}
-                          className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 shadow-sm"
+                          className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 shadow-sm flex items-center justify-center"
+                          disabled={!!actionLoading[req.id]}
                         >
-                          Reject
+                          {actionLoading[req.id] ? (
+                            <>
+                              <Spinner />
+                              <span className="ml-2">Processing...</span>
+                            </>
+                          ) : 'Reject'}
                         </button>
                       </div>
                     </CardContent>
@@ -830,18 +924,7 @@ const UploadPayslips = () => {
             {/* Rejected Requests */}
             <h2 className="text-xl font-bold text-gray-700 mb-2">Rejected Requests</h2>
             <div className="space-y-3">
-              {isLoading ? (
-                <div className="space-y-3">
-                  {Array(2).fill(0).map((_, idx) => (
-                    <Card key={idx} className="border border-gray-200 bg-gray-50 shadow-sm rounded-xl animate-pulse">
-                      <CardContent className="p-4">
-                        <div className="h-4 w-48 bg-gray-200 rounded mb-2" />
-                        <div className="h-3 w-64 bg-gray-200 rounded" />
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              ) : rejectedRequests.length === 0 ? (
+              {rejectedRequests.length === 0 ? (
                 <p className="text-center text-gray-400">No rejected requests yet.</p>
               ) : (
                 rejectedRequests.map((req) => (
@@ -895,19 +978,28 @@ const UploadPayslips = () => {
             <button
               onClick={() => setSelectedRequest(null)}
               className="px-4 py-2 rounded bg-gray-200 hover:bg-gray-300"
+              disabled={uploading}
             >
               Cancel
             </button>
             <button
               onClick={handleUploadDocument}
               disabled={!selectedFile || uploading}
-              className="px-4 py-2 rounded bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
+              className="px-4 py-2 rounded bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 flex items-center justify-center"
             >
-              {uploading ? 'Uploading...' : 'Upload'}
+              {uploading ? (
+                <>
+                  <Spinner />
+                  <span className="ml-2">Uploading...</span>
+                </>
+              ) : 'Upload'}
             </button>
           </div>
         </Dialog.Panel>
       </Dialog>
+      </>
+            )}
+    </div>
     </div>
   );
 };

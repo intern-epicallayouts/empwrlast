@@ -77,13 +77,12 @@ const Index = () => {
       if (data.current && data.current.length > 0) {
         const employee = data.current[0];
         console.log('Employee data:', employee);
-        
         const role = employee.ROLE || 'Employee';
         const displayName = employee.EMP_NAME || emailLower.split('@')[0];
         const empId = employee.EMP_ID || 'EMP001';
         const spreadsheetId = employee.SHEETID || '';
         const status = employee.STATE || '';
-        const emptype = employee.ROLE ||'';
+        const emptype = employee.ROLE || '';
 
         localStorage.setItem('userRole', role);
         localStorage.setItem('userName', displayName);
@@ -91,13 +90,11 @@ const Index = () => {
         localStorage.setItem('userId', empId);
         localStorage.setItem('userPassword', password);
         localStorage.setItem('userStatus', status);
-        localStorage.setItem('userRole', emptype)
-          
+        localStorage.setItem('userRole', emptype);
         if (spreadsheetId) {
           localStorage.setItem('spreadsheetId', spreadsheetId);
           console.log('Stored spreadsheet ID:', spreadsheetId);
         }
-
         if (employee.POSITION) {
           localStorage.setItem('userDesignation', employee.POSITION);
         }
@@ -108,27 +105,35 @@ const Index = () => {
           const joinDate = employee.JOINED || employee.JOINING_DATE || employee.DOJ;
           localStorage.setItem('userJoinedOn', joinDate);
         }
-        
         localStorage.setItem('employeeProfile', JSON.stringify(employee));
-
         if (data.leave_summary && !data.leave_summary.error) {
           localStorage.setItem('leaveSummary', JSON.stringify(data.leave_summary));
           console.log('Stored leave summary from login response');
         }
 
-        toast({
-          title: 'Login Successful',
-          description: `Welcome ${displayName} to EMPWR Portal`,
-        });
-
-        if (role && role.toLowerCase() === 'admin') {
+        // Only allow login if STATE is 'active'
+        if (status && status.toLowerCase() === 'active') {
+          toast({
+            title: 'Login Successful',
+            description: `Welcome ${displayName} to EMPWR Portal`,
+          });
+          if (role && role.toLowerCase() === 'admin') {
             await login(emailLower, password);
             navigate('/admin', { replace: true });
           } else {
             await login(emailLower, password);
             navigate('/dashboard', { replace: true });
           }
+        } else {
+          localStorage.clear();
+          toast({
+            title: 'Access Denied',
+            description: 'Your account is not active. Please contact HR or admin.',
+            variant: 'destructive',
+          });
+        }
       } else {
+        localStorage.clear();
         toast({
           title: 'Invalid Credentials',
           description: 'Email or password is incorrect',

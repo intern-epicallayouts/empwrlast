@@ -8,6 +8,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useNavigate } from 'react-router-dom';
 import RequireLogin from '@/components/ui/RequireLogin';
 import NotAuthorized from './NotAuthorized';
+import { Loader2 } from 'lucide-react';
+
 interface Achievement {
   text: ReactNode;
   no: number;
@@ -19,6 +21,7 @@ interface Achievement {
 }
 
 const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwy0J3aWf94tJWwhvaBqBqo1osiHAQAhX-qwcRAQuBq6vYWQvMgLf3e2V-QK-P0JbM2/exec';
+const THUMBNAIL_API_URL = 'https://script.google.com/macros/s/AKfycby7CJk7OuKgvfln7Ihcqra4MJa1MkeLFP0KaPuqhcofv2AR1S8vH5T9MpyhUSPtfZmZ/exec';
 
 const AdminCompanyAchievements = () => {
   if (!localStorage.getItem('userEmail')) return <RequireLogin />;
@@ -43,11 +46,29 @@ const AdminCompanyAchievements = () => {
   const navigate = useNavigate();
   const [thumbnailUrl, setThumbnailUrl] = useState<string>('');
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
 
+  function jsonp(url: string): Promise<any> {
+    return new Promise((resolve, reject) => {
+      const callbackName = 'jsonp_callback_' + Math.round(100000 * Math.random());
+      (window as any)[callbackName] = (data: any) => {
+        delete (window as any)[callbackName];
+        document.head.removeChild(script);
+        resolve(data);
+      };
+
+      const script = document.createElement('script');
+      script.src = `${url}${url.includes('?') ? '&' : '?'}callback=${callbackName}`;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+  }
 
   // Fetch achievements and decode images
   useEffect(() => {
     const fetchAchievements = async () => {
+      setLoading(true);
       try {
         const res = await fetch(`${WEB_APP_URL}?action=getAllAchievements`);
         const data: Achievement[] = await res.json();
@@ -71,8 +92,8 @@ const AdminCompanyAchievements = () => {
         }
       }));
 
-
-        setAchievements(updated);
+        setLoading(false);
+        setAchievements(updated.reverse());
       } catch (err) {
         console.error("Failed to fetch achievements:", err);
       }
@@ -113,6 +134,7 @@ const AdminCompanyAchievements = () => {
   const deleteAchievement = async (link: string, index: number) => {
     if (!window.confirm("Are you sure you want to delete this achievement?")) return;
     try {
+      setActionLoading(true);
       await fetch(WEB_APP_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -122,12 +144,16 @@ const AdminCompanyAchievements = () => {
     } catch (err) {
       console.error("Delete failed:", err);
     }
+    finally {
+    setActionLoading(false); // ✅ End loading
+  }
   };
 
   // Add new achievement
   const handleAddAchievement = async () => {
     if (!newAchievement.title || !newAchievement.text || !newAchievement.file) return;
     try {
+      setActionLoading(true);
       const result = await uploadAchievement({
         title: newAchievement.title,
         text: newAchievement.text,
@@ -139,6 +165,9 @@ const AdminCompanyAchievements = () => {
       }
     } catch (err) {
       console.error("Upload failed:", err);
+    }
+    finally {
+    setActionLoading(false);
     }
   };
 
@@ -197,7 +226,26 @@ const fetchThumbnail = async () => {
   }
 };
 
+  const fetchCoverText = async () => {
+    try {
+      console.log('Fetching cover text...');
+      const data = await jsonp(`${THUMBNAIL_API_URL}?action=getThumbnail`);
+      console.log('Cover text response:', data);
+      
+      if (data && data.title && data.text) {
+        console.log('Setting cover text:', { title: data.title, text: data.text });
+        setCoverTitle(data.title);
+        setCoverText(data.text);
+      } else {
+        console.warn('Invalid cover text data:', data);
+      }
+    } catch (err) {
+      console.error("Failed to fetch cover text:", err);
+    }
+  };
+
   useEffect(() => {
+  fetchCoverText();
   fetchThumbnail();
 }, []);
 
@@ -213,13 +261,16 @@ const fetchThumbnail = async () => {
     alert("Please select an image first.");
     return;
   }
+  setActionLoading(true);
 
+   
   const reader = new FileReader();
 
   reader.onload = async () => {
     const base64 = (reader.result as string).split(',')[1];
 
     try {
+      setActionLoading(true);
       const res = await fetch(WEB_APP_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -242,6 +293,9 @@ const fetchThumbnail = async () => {
     } catch (err) {
       console.error("Thumbnail upload error:", err);
     }
+    finally {
+      setActionLoading(false); // ✅ End loading
+    }
   };
 
   reader.readAsDataURL(thumbnailFile);
@@ -250,6 +304,14 @@ const fetchThumbnail = async () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-muted/20 to-admin-primary/5">
+      {actionLoading && (
+      <div className="fixed inset-0 bg-black/40 z-[9999] flex items-center justify-center">
+        <div className="bg-white p-6 rounded-lg flex flex-col items-center gap-3 shadow-lg">
+          <Loader2 className="h-8 w-8 text-green-600 animate-spin" />
+          <span className="text-green-700 font-semibold">Processing...</span>
+        </div>
+      </div>
+    )}
       {/* Header */}
       <header className="bg-white shadow-sm border-b border-gray-200 px-6 py-4 flex justify-between items-center">
               <div className="flex items-center gap-3">
@@ -305,6 +367,17 @@ const fetchThumbnail = async () => {
                 </button>
               </div>
             </header>
+            {/* Loading Spinner */}
+                <div className="flex-1 flex flex-col">
+                  {loading ? (
+                    <div className="flex min-h-screen items-center justify-center">
+                      <div className="flex flex-col items-center">
+                      <Loader2 className="h-12 w-12 text-green-600 animate-spin mb-4" />
+                      <span className="text-green-700 font-semibold text-lg">Loading achievements...</span>
+                    </div>
+                  </div>
+                  ) : (
+                    <>
 
       {/* Cover Section */}
 <section className="relative h-[70vh] w-full flex items-center justify-center overflow-hidden">
@@ -369,42 +442,55 @@ const fetchThumbnail = async () => {
           {/* Save Button */}
           <Button 
   onClick={async () => {
-    if (!thumbnailFile) {
-      alert("Please select an image.");
-      return;
-    }
+    setActionLoading(true);
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64 = (reader.result as string).split(',')[1];
+    try {
+      // First update the text
+      const textUpdateData = await jsonp(
+        `${THUMBNAIL_API_URL}?action=updateThumbnail&title=${encodeURIComponent(coverTitle)}&text=${encodeURIComponent(coverText)}`
+      );
 
-      try {
-        const res = await fetch(WEB_APP_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'updateThumbnail',
-            fileName: thumbnailFile.name,
-            fileBase64: base64,
-          }),
-        });
+      if (textUpdateData.status === 'success') {
+        // Only handle image upload if a file was selected
+        if (thumbnailFile) {
+          const reader = new FileReader();
+          reader.onload = async () => {
+            const base64 = (reader.result as string).split(',')[1];
+            try {
+              const res = await fetch(WEB_APP_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                  action: 'updateThumbnail',
+                  fileName: thumbnailFile.name,
+                  fileBase64: base64,
+                }),
+              });
 
-        const result = await res.json();
-
-        if (result.status === 'success') {
-          await fetchThumbnail(); // ✅ Refresh after upload
-          alert('Cover image updated!');
-          setCoverEditOpen(false);
-        } else {
-          alert('Failed to update cover image.');
+              const result = await res.json();
+              if (result.status === 'success') {
+                await fetchThumbnail();
+              } else {
+                console.warn("Image upload failed");
+              }
+            } catch (err) {
+              console.error("Upload error:", err);
+            }
+          };
+          reader.readAsDataURL(thumbnailFile);
         }
-      } catch (err) {
-        console.error("Upload error:", err);
-        alert("Something went wrong.");
+        
+        alert('Cover section updated successfully!');
+        setCoverEditOpen(false);
+      } else {
+        alert('Failed to update cover text.');
       }
-    };
-
-    reader.readAsDataURL(thumbnailFile);
+    } catch (err) {
+      console.error("Update error:", err);
+      alert("Failed to update cover section.");
+    } finally {
+      setActionLoading(false);
+    }
   }} 
   variant="admin"
   className="w-full"
@@ -612,7 +698,11 @@ const fetchThumbnail = async () => {
           </Card>
         </div>
       </div>
+      </>
+      )}
     </div>
+    </div>
+    
   );
 };
 

@@ -269,7 +269,7 @@ const ManageNews = () => {
         <div className="flex items-center space-x-6">
           <span className="text-lg font-bold text-green-700">EMPWR</span>
           <button
-            onClick={() => navigate('/notifications')}
+            onClick={() => navigate('/admin/notifications')}
             className="relative text-green-800 hover:text-green-900"
           >
             <Bell className="h-5 w-5" />

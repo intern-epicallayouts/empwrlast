@@ -132,7 +132,11 @@ const AdminProjects = () => {
     fetch('https://script.google.com/macros/s/AKfycbxeKUf-9LFaMvH8tBa9jGuTMz5_h1Uk9N85cjtdNeyl1xLn16bDZqBZZPHonj-6Ba94_w/exec?type=employeeList')
       .then((res) => res.json())
       .then((data) => {
-        setEmployees(Array.isArray(data) ? data : []);
+        // Only include employees whose state is 'active'
+        const filtered = Array.isArray(data)
+          ? data.filter(emp => (emp.STATE || emp.state || '').toLowerCase() === 'active')
+          : [];
+        setEmployees(filtered);
         setTeamOptionsLoading(false);
       })
       .catch(() => {

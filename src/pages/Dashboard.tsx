@@ -64,10 +64,44 @@ const Dashboard = () => {
   const userDesignation = localStorage.getItem('userDesignation') || 'Software Engineer';
   const userDepartment = localStorage.getItem('userDepartment') || 'Technology';
   const userJoinedOn = localStorage.getItem('userJoinedOn') || '01-Jan-2024';
+  const [thumbnailUrl, setThumbnailUrl] = useState<string>('');
+  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const [newsData, setNewsData] = useState<NewsItem[]>([]);
+  // Unread notifications state
+  const [unreadCount, setUnreadCount] = useState(0);
+  // JSONP request function (copied from Notifications.tsx)
+  function jsonpRequest(url: string) {
+    return new Promise((resolve, reject) => {
+      const cbName = `cb_${Date.now()}`;
+      (window as any)[cbName] = (data: any) => {
+        delete (window as any)[cbName];
+        document.body.removeChild(script);
+        resolve(data);
+      };
+      const script = document.createElement("script");
+      script.src = `${url}&callback=${cbName}`;
+      script.onerror = reject;
+      document.body.appendChild(script);
+    });
+  }
+  useEffect(() => {
+    async function fetchUnreadCount() {
+      try {
+        const profile = localStorage.getItem("employeeProfile");
+        const empId = profile ? JSON.parse(profile).EMP_ID?.toString() : null;
+        const data: any = await jsonpRequest(
+          `https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec?actionType=fetch&role=employee&empId=${encodeURIComponent(empId || '')}`
+        );
+        setUnreadCount(Array.isArray(data.unseen) ? data.unseen.length : 0);
+      } catch (err) {
+        setUnreadCount(0);
+      }
+    }
+    fetchUnreadCount();
+  }, []);
   const [hoveredCardIndex, setHoveredCardIndex] = useState<number | null>(null);
   const [showConfetti, setShowConfetti] = useState(false);
   const [showPopup, setShowPopup] = useState(false);
@@ -792,12 +826,31 @@ const Dashboard = () => {
   <div className="flex items-center space-x-6">
    <span className="text-lg font-bold text-green-700">EMPWR - Employee Management Platform for Workforce and Reporting</span>
 
-    <button
-  onClick={() => navigate('/notifications')}
-  className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center hover:bg-green-200 transition"
->
-  <Bell className="w-5 h-5 text-green-700" />
-</button>
+   <button
+    onClick={() => navigate('/notifications')}
+    className="relative w-10 h-10 rounded-full flex items-center justify-center transition"
+    style={{ position: 'relative' }}
+   >
+    <span className="relative inline-block">
+      <Bell className="w-5 h-5 text-green-700" />
+      {Number(unreadCount) > 0 && (
+        <span
+          className="absolute animate-pulse"
+          style={{
+            right: '-2px',
+            top: '-2px',
+            width: '12px',
+            height: '12px',
+            background: '#dc2626', // Tailwind red-600
+            borderRadius: '50%',
+            zIndex: 40,
+            display: 'block',
+          }}
+        />
+      )}
+    </span>
+  </button>
+
 
     <div className="relative" ref={profileRef}>
   <button
@@ -1066,24 +1119,25 @@ const Dashboard = () => {
                           const month = String(date.getMonth() + 1).padStart(2, '0');
                           const day = String(date.getDate()).padStart(2, '0');
                           const dateStr = `${year}-${month}-${day}`;
-                          
                           // Check for holidays using the same logic as LeaveManagement
                           const isHoliday = upcomingHolidays.some((holiday) => {
                             const formattedHolidayDate = formatDateForHolidays(holiday.date);
                             return formattedHolidayDate === dateStr;
                           });
-                          
                           const today = new Date();
                           const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
                           const isToday = dateStr === todayStr;
-
                           if (isToday && isHoliday) return 'bg-purple-700 text-white font-semibold rounded-md';
                           if (isHoliday) return 'bg-green-200 text-green-800 font-semibold rounded-full';
                           if (isToday) return 'bg-blue-500 text-white font-semibold rounded-md';
-
                           return '';
                         }}
                         className="w-full border-none"
+                        navigationLabel={({ date, label, locale, view }) => label}
+                        nextLabel={null}
+                        prevLabel={null}
+                        next2Label={null}
+                        prev2Label={null}
                       />
                     </div>
                   </div>

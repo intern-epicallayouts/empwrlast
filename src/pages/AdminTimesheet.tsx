@@ -368,7 +368,11 @@ const AdminTimesheet: React.FC = () => {
     fetch(`${EMPLOYEE_API_URL}?type=employeeList`)
       .then((res) => res.json())
       .then((data) => {
-        setEmployees(data);
+        // Only include employees whose state is 'active'
+        const filtered = Array.isArray(data)
+          ? data.filter(emp => (emp.STATE || emp.state || '').toLowerCase() === 'active')
+          : [];
+        setEmployees(filtered);
         setLoadingEmployees(false);
       })
       .catch(() => setLoadingEmployees(false));

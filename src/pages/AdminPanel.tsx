@@ -84,6 +84,23 @@ const AdminPanel = () => {
   }
   const navigate = useNavigate();
   const [selectedNews, setSelectedNews] = useState<NewsItem | null>(null);
+  // Unread notifications state
+  const [unreadCount, setUnreadCount] = useState(0);
+  useEffect(() => {
+    // Fetch unread notifications count directly from the deployed API
+    async function fetchUnreadCount() {
+      try {
+        const url = "https://script.google.com/macros/s/AKfycby8nB0QqveTNZu7yXxjfxISe8HbdspNXAQVdSvNoqXUTwR1aM9su7GB3DO6qzV9riOm/exec?actionType=fetch&role=admin";
+        const response = await fetch(url);
+        const data = await response.json();
+        // data.unseen is an array of unread notifications
+        setUnreadCount(Array.isArray(data.unseen) ? data.unseen.length : 0);
+      } catch (err) {
+        setUnreadCount(0);
+      }
+    }
+    fetchUnreadCount();
+  }, []);
 
   // Dynamic state for statistics
   const [totalEmployees, setTotalEmployees] = useState<number>(0);
@@ -580,11 +597,14 @@ const AdminPanel = () => {
           </span>
 
           <button
-                  onClick={() => navigate('/admin/notifications')}
-                  className="relative text-green-800 hover:text-green-900"
-                >
-                  <Bell className="h-5 w-5" />
-                </button>
+          onClick={() => navigate('/admin/notifications')}
+          className="relative text-green-800 hover:text-green-900"
+        >
+          <Bell className="h-5 w-5" />
+          {unreadCount > 0 && (
+            <span className="absolute top-0 right-0 block w-2.5 h-2.5 rounded-full bg-red-500 border-2 border-white" style={{ transform: 'translate(40%,-40%)' }} />
+          )}
+        </button>
           <div className="relative" ref={profileRef}>
             <button
               onClick={() => setIsProfileOpen(prev => !prev)}
